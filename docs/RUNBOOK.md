@@ -89,7 +89,32 @@ provider-*unconfirmed* record; see it in **My Journey**.
 > separate "nearby providers" feature. It is git-ignored. Rotate any key that
 > was ever committed or shared.
 
-## 6. Create the first platform admin (optional, for portals)
+## 6. Staff portal accounts (seeded)
+
+The seed creates development staff accounts (password `ProviderDemo123456`) so
+the portals can be used immediately. These are synthetic accounts only.
+
+| Portal | Email | Scope |
+|---|---|---|
+| Provider | `provider@harborview.sample.vitalsgo.test` | Harborview hospital |
+| Provider | `provider@lotusgrove.sample.vitalsgo.test` | Lotus Grove hospital |
+| Provider | `provider@sattvacare.sample.vitalsgo.test` | Sattva Care clinic |
+| Property | `staff@groveresidency.sample.vitalsgo.test` | Grove Residency |
+
+Run the provider portal and sign in to see and act on the appointment requests
+travellers create (confirm / reject / complete), with the freed slot returned to
+availability on cancel/reject:
+
+```bash
+pnpm --filter @vitalsgo/provider-portal dev
+```
+
+End-to-end loop: a traveller books in `traveler-web` → the hospital's provider
+confirms in `provider-portal` → the traveller's **My Journey** shows
+`confirmed_by_hospital_staff` (still a synthetic record, not an externally
+verified booking).
+
+## 7. Create the first platform admin (optional, for the admin portal)
 
 ```bash
 BOOTSTRAP_ADMIN_EMAIL=admin@example.test BOOTSTRAP_ADMIN_PASSWORD='ChangeMe123456' \

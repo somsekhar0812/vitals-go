@@ -4,8 +4,23 @@
     {
       "name": "traveler-web",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--filter", "@vitalsgo/traveler-web", "dev"],
+      "runtimeArgs": [
+        "--filter",
+        "@vitalsgo/traveler-web",
+        "dev"
+      ],
       "port": 3000,
+      "autoPort": true
+    },
+    {
+      "name": "provider-portal",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@vitalsgo/provider-portal",
+        "dev"
+      ],
+      "port": 3002,
       "autoPort": true
     }
   ]

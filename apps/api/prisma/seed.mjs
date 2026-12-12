@@ -1,5 +1,27 @@
 import "dotenv/config";
+import { randomBytes, scryptSync } from "node:crypto";
 import { PrismaClient, SlotStatus, VerificationStatus } from "@prisma/client";
+
+/** Matches the API's scrypt password hash format. */
+function hashPassword(value) {
+  const salt = randomBytes(16);
+  const hash = scryptSync(value, salt, 64);
+  return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
+}
+
+// Development-only sample staff password. Documented in docs/RUNBOOK.md.
+const SAMPLE_STAFF_PASSWORD = "ProviderDemo123456";
+
+// Provider (hospital) and property staff accounts for the pilot fixtures, so the
+// portals can be signed into during development. Synthetic accounts only.
+const providerStaff = [
+  { email: "provider@harborview.sample.vitalsgo.test", hospitalId: "10000000-0000-4000-8000-000000000001", role: "MANAGER" },
+  { email: "provider@lotusgrove.sample.vitalsgo.test", hospitalId: "10000000-0000-4000-8000-000000000002", role: "MANAGER" },
+  { email: "provider@sattvacare.sample.vitalsgo.test", hospitalId: "10000000-0000-4000-8000-000000000003", role: "MANAGER" },
+];
+const propertyStaff = [
+  { email: "staff@groveresidency.sample.vitalsgo.test", accommodationId: "40000000-0000-4000-8000-000000000002", role: "MANAGER" },
+];
 
 /**
  * Synthetic development seed for VitalsGo.
@@ -333,10 +355,39 @@ async function main() {
     }
   }
 
+  // Staff accounts + organization memberships for the portals.
+  let staffCount = 0;
+  for (const staff of providerStaff) {
+    const user = await prisma.user.upsert({
+      where: { email: staff.email },
+      update: { passwordHash: hashPassword(SAMPLE_STAFF_PASSWORD), status: "ACTIVE" },
+      create: { email: staff.email, passwordHash: hashPassword(SAMPLE_STAFF_PASSWORD), status: "ACTIVE" },
+    });
+    await prisma.providerMembership.upsert({
+      where: { userId_hospitalId: { userId: user.id, hospitalId: staff.hospitalId } },
+      update: { role: staff.role },
+      create: { userId: user.id, hospitalId: staff.hospitalId, role: staff.role },
+    });
+    staffCount += 1;
+  }
+  for (const staff of propertyStaff) {
+    const user = await prisma.user.upsert({
+      where: { email: staff.email },
+      update: { passwordHash: hashPassword(SAMPLE_STAFF_PASSWORD), status: "ACTIVE" },
+      create: { email: staff.email, passwordHash: hashPassword(SAMPLE_STAFF_PASSWORD), status: "ACTIVE" },
+    });
+    await prisma.providerMembership.upsert({
+      where: { userId_accommodationId: { userId: user.id, accommodationId: staff.accommodationId } },
+      update: { role: staff.role },
+      create: { userId: user.id, accommodationId: staff.accommodationId, role: staff.role },
+    });
+    staffCount += 1;
+  }
+
   console.log(
     `Done. Synthetic fixtures ready: ${hospitals.length} hospitals, ${doctorCount} doctors, ` +
       `${specialties.length} specialties, up to ${slotCount} slots (next ${SLOT_DAYS_AHEAD} days), ` +
-      `${accommodations.length} properties, ${roomCount} room types.`,
+      `${accommodations.length} properties, ${roomCount} room types, ${staffCount} staff accounts.`,
   );
   console.log("Reminder: these are SAMPLE records, not verified or bookable providers.");
 }

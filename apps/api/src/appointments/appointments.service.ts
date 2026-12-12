@@ -417,9 +417,14 @@ export class AppointmentsService {
       timezone: appointment.slot.timezone,
       status: appointment.status.toLowerCase(),
       source: "synthetic-demo" as const,
-      confirmationStatus: "not_confirmed" as const,
+      confirmationStatus:
+        appointment.status === "CONFIRMED"
+          ? ("confirmed_by_hospital_staff" as const)
+          : ("not_confirmed" as const),
       message:
-        "Synthetic demo request only; no provider availability or appointment was confirmed.",
+        appointment.status === "CONFIRMED"
+          ? "Confirmed by hospital staff in the pilot workspace. This is a synthetic record, not an externally verified booking."
+          : "Synthetic demo request only; no provider availability or appointment was confirmed.",
       createdAt: appointment.createdAt.toISOString(),
       updatedAt: appointment.updatedAt.toISOString(),
     };
