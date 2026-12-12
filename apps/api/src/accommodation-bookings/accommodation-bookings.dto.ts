@@ -35,9 +35,10 @@ export function parseAccommodationBookingListQuery(
 ): AccommodationBookingListQueryDto {
   const query = asObject(input);
   rejectUnknownKeys(query, ['page', 'limit']);
+  // page/limit are optional (Swagger: required: false); default when absent.
   return {
-    page: parseInteger(query.page, 1, 100000, 'page'),
-    limit: parseInteger(query.limit, 1, 100, 'limit'),
+    page: query.page === undefined ? 1 : parseInteger(query.page, 1, 100000, 'page'),
+    limit: query.limit === undefined ? 20 : parseInteger(query.limit, 1, 100, 'limit'),
   };
 }
 

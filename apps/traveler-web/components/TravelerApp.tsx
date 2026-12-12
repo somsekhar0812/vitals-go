@@ -16,7 +16,10 @@ import {
   formatPilotDate,
   istDateString,
   pilotDateOptions,
+  formatPrice,
   type ApiPage,
+  type ApiAccommodation,
+  type AccommodationBookingRecord,
   type NearbyFacility,
   type NearbyFacilitiesResponse,
   type PilotAppointment,
@@ -222,6 +225,17 @@ export default function TravelerApp() {
   const [journeyError, setJourneyError] = useState("");
   const [rescheduleTarget, setRescheduleTarget] = useState<PilotAppointment | null>(null);
   const [rescheduleError, setRescheduleError] = useState("");
+  // Live accommodation booking slice (real API, synthetic inventory).
+  const [stayStatus, setStayStatus] = useState<FormStatus>("idle");
+  const [stays, setStays] = useState<ApiAccommodation[]>([]);
+  const [stayError, setStayError] = useState("");
+  const [selectedApiStay, setSelectedApiStay] = useState<ApiAccommodation | null>(null);
+  const [stayCheckIn, setStayCheckIn] = useState<string>(() => istDateString(3));
+  const [stayCheckOut, setStayCheckOut] = useState<string>(() => istDateString(5));
+  const [stayGuests, setStayGuests] = useState(2);
+  const [stayBookingRef, setStayBookingRef] = useState<AccommodationBookingRecord | null>(null);
+  const [stayBookingError, setStayBookingError] = useState("");
+  const [stayJourney, setStayJourney] = useState<AccommodationBookingRecord[]>([]);
   const consentActiveForDocument = consentActive && demoConsent.documentId === selectedDocument.id;
 
   useEffect(() => {
@@ -244,7 +258,8 @@ export default function TravelerApp() {
 
   useEffect(() => {
     if (screen === "explore" && pilotStatus === "idle") void loadPilotHospitals();
-    if (screen === "journey" && signedIn) void loadJourney();
+    if (screen === "journey" && signedIn) { void loadJourney(); void loadStayJourney(); }
+    if (screen === "stay-search" && stayStatus === "idle") void loadStays();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen, signedIn]);
 
@@ -588,6 +603,56 @@ export default function TravelerApp() {
       setJourneyError(error instanceof ApiClientError ? error.message : "The appointment could not be cancelled.");
     }
   };
+  const loadStays = async () => {
+    setStayStatus("loading");
+    setStayError("");
+    try {
+      const page = await api.accommodations.list<ApiAccommodation>({ limit: 50 }) as unknown as ApiPage<ApiAccommodation>;
+      setStays(page.items);
+      setStayStatus("success");
+    } catch (error) {
+      setStayStatus("error");
+      setStayError(error instanceof ApiClientError ? error.message : "Stays could not be loaded. Is the VitalsGo API running?");
+    }
+  };
+  const loadStayJourney = async () => {
+    try {
+      const page = await api.accommodationBookings.mine<AccommodationBookingRecord>({ limit: 50 }) as unknown as ApiPage<AccommodationBookingRecord>;
+      setStayJourney(page.items);
+    } catch {
+      // Non-fatal: the appointments list is the primary My Journey content.
+    }
+  };
+  const openStay = async (stay: ApiAccommodation) => {
+    setSelectedApiStay(stay);
+    go("stay-detail");
+    try {
+      const detail = await api.accommodations.get<ApiAccommodation>(stay.id);
+      setSelectedApiStay(detail);
+    } catch {
+      // Keep the list record if the detail fetch fails.
+    }
+  };
+  const confirmStayBooking = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedApiStay) return;
+    setStatus("loading");
+    setStayBookingError("");
+    try {
+      const booking = await api.accommodationBookings.create<AccommodationBookingRecord>({
+        propertyId: selectedApiStay.id,
+        checkIn: stayCheckIn,
+        checkOut: stayCheckOut,
+        guests: stayGuests,
+      });
+      setStayBookingRef(booking);
+      setStatus("success");
+      go("stay-confirmation");
+    } catch (error) {
+      setStatus("error");
+      setStayBookingError(error instanceof ApiClientError ? error.message : "Your stay request could not be submitted.");
+    }
+  };
   const startApp = () => { setAuthMode("register"); go("auth"); };
   const back = () => {
     const target = history.at(-1);
@@ -804,6 +869,7 @@ export default function TravelerApp() {
         {journeyStatus === "error" && <p className="status status-error" role="alert">{journeyError}</p>}
         {journeyStatus === "success" && shown.length === 0 && <div className="empty-state"><span className="empty-icon"><Icon name="calendar" size={24} /></span><h3>No {journeyView} requests</h3><p>{journeyView === "upcoming" ? "Book a pilot appointment from Explore to see it here." : "Cancelled and completed requests will appear here."}</p></div>}
         {shown.map(item => <article className="journey-appointment" key={item.id}><div className="appointment-date"><b>{item.date.slice(8, 10)}</b><span>{new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "short" }).format(new Date(`${item.date}T12:00:00Z`)).toUpperCase()}</span></div><div className="appointment-main"><span className="eyebrow">REQUEST · {item.confirmationStatus.replace(/_/g, " ").toUpperCase()}</span><h2>{item.doctorName}</h2><p>{item.hospital.name} · {item.hospital.city}</p><div className="appointment-time"><Icon name="calendar" size={15} /> {formatPilotDate(item.date)} <span>·</span> {item.startTime}–{item.endTime}</div><div className="tag-row"><span>Ref {item.reference}</span><span>{item.status}</span></div>{item.status.toLowerCase() === "requested" && <div className="appointment-actions"><Button variant="secondary" onClick={() => void startReschedule(item)}>Reschedule</Button><Button variant="text" onClick={() => void cancelPilotAppointment(item.id)}>Cancel request</Button></div>}</div></article>)}
+        {stayJourney.length > 0 && <><div className="section-heading"><h2>Your stay requests</h2></div>{stayJourney.map(s => <article className="journey-appointment" key={s.id}><div className="appointment-date"><b>{s.stay.checkIn.slice(8, 10)}</b><span>{new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "short" }).format(new Date(`${s.stay.checkIn}T12:00:00Z`)).toUpperCase()}</span></div><div className="appointment-main"><span className="eyebrow">STAY · {s.confirmationStatus.replace(/_/g, " ").toUpperCase()}</span><h2>{s.property.name}</h2><p>{s.roomType} · {s.property.city}</p><div className="appointment-time"><Icon name="calendar" size={15} /> {s.stay.checkIn} → {s.stay.checkOut} · {s.guests} guest{s.guests === 1 ? "" : "s"}</div><div className="tag-row"><span>Ref {s.reference}</span><span>{s.status.replace(/_/g, " ")}</span></div></div></article>)}</>}
         <div className="section-heading"><h2>Planning around your care</h2></div>
         <button className="wide-row" onClick={() => go("stay-search")}><span className="row-icon lilac"><Icon name="home" /></span><span><b>Find a place to stay</b><small>Explore synthetic stays nearby</small></span><Icon name="arrow" size={17} /></button>
       </main>;
@@ -827,41 +893,39 @@ export default function TravelerApp() {
     case "trip":
       content = <main className="main-content">{pageHeader("Trip overview", "A calm place for the details around your care.")}<div className="trip-card"><span className="eyebrow">YOUR SAMPLE TRIP</span><h2>Bengaluru care visit</h2><p><Icon name="calendar" size={16} /> {demoDates?.stayRange ?? "Sample stay dates"} · Dates are a demo</p><div className="trip-progress"><span className="done"><Icon name="check" size={14} /></span><i /><span className="current">2</span><i /><span>3</span></div><div className="trip-steps"><span>Plan care</span><span>Arrange your stay</span><span>Get ready</span></div></div><div className="section-heading"><h2>Your trip checklist</h2><span className="demo-tag">Sample</span></div><button className="checklist-row" onClick={() => go("appointment-detail")}><span className="checkmark"><Icon name="check" size={15} /></span><span><b>Care appointment</b><small>Sample request with {selectedDoctor.name}</small></span><Icon name="arrow" size={16} /></button><button className="checklist-row" onClick={() => go("stay-search")}><span className="checkmark empty-check" /><span><b>Choose a nearby stay</b><small>Compare synthetic properties</small></span><Icon name="arrow" size={16} /></button><button className="checklist-row" onClick={() => go("locker")}><span className="checkmark empty-check" /><span><b>Gather your records</b><small>Check your Medical Locker</small></span><Icon name="arrow" size={16} /></button><Button variant="secondary" onClick={() => go("stay-search")}>Explore accommodation <Icon name="arrow" size={18} /></Button><p className="fine-print">Trip information is sample content. No travel or accommodation is booked.</p></main>;
       break;
-    case "stay-search":
+    case "stay-search": {
+      const matches = stays.filter(s => `${s.name} ${s.destination} ${s.category}`.toLowerCase().includes(staySearch.toLowerCase()));
       content = <main className="main-content">
-        {pageHeader("A stay close to care", "Explore synthetic accommodation listings.")}
-        <div className="search-panel">
-          {searchBox("Search destination", staySearch, setStaySearch)}
-          <div className="filter-row">
-            <button className="filter-chip" onClick={() => setStatus("error")}><Icon name="calendar" size={15} /> {demoDates?.stayRangeShort ?? "Sample dates"}</button>
-            <button className="filter-chip" onClick={() => setStatus("error")}>2 guests <span>⌄</span></button>
-            <button className="filter-chip" onClick={() => setStatus("error")}>Any type <span>⌄</span></button>
-          </div>
-        </div>
-        <StatusNote status={status} success="" error="Date, guest and property filters are not connected in this demo. Try searching by property or destination." />
-        <div className="notice-strip"><Icon name="shield" size={18} /> Demo listings only. Prices and availability are not live.</div>
+        {pageHeader("A stay close to care", "Synthetic accommodation listings from the VitalsGo API.", true)}
+        <div className="search-panel">{searchBox("Search by property or destination", staySearch, setStaySearch)}</div>
+        <div className="notice-strip"><Icon name="shield" size={18} /> Synthetic sample inventory. Prices and availability are not provider-confirmed.</div>
+        {stayStatus === "loading" && <p className="status status-loading" role="status">Loading stays…</p>}
+        {stayStatus === "error" && <div><p className="status status-error" role="alert">{stayError}</p><Button variant="secondary" onClick={() => void loadStays()}>Try again</Button></div>}
         <div className="stay-list">
-          {matchingStays.map(stay => <article className="stay-card" key={stay.id}>
-            <div className={`stay-art ${stay.color}`}><span>STAY NEAR CARE</span><span className="stay-sun">☼</span></div>
+          {stayStatus === "success" && matches.map(stay => <article className="stay-card" key={stay.id}>
+            <div className="stay-art lilac-stay"><span>STAY NEAR CARE</span><span className="stay-sun">☼</span></div>
             <div className="provider-content">
-              <div className="card-title-row"><h3>{stay.name}</h3><span className="rating">★ {stay.rating}</span></div>
-              <p>{stay.type} <span className="separator">·</span> {stay.location}</p>
-              <span className="tag-row"><span>Sample property</span></span>
-              <Button variant="secondary" onClick={() => { setSelectedStay(stay); go("stay-detail"); }}>View stay <Icon name="arrow" size={17} /></Button>
+              <div className="card-title-row"><h3>{stay.name}</h3><DemoTag /></div>
+              <p style={{ textTransform: "capitalize" }}>{stay.category} <span className="separator">·</span> {stay.destination}</p>
+              <span className="tag-row"><span>{formatPrice(stay.indicativePricing)}</span><span>Up to {stay.maxGuestsPerRoom} guests</span></span>
+              <Button variant="secondary" onClick={() => void openStay(stay)}>View stay <Icon name="arrow" size={17} /></Button>
             </div>
           </article>)}
-          {matchingStays.length === 0 && <div className="empty-state"><h3>No sample stays found</h3><p>Try another search.</p><Button variant="secondary" onClick={() => clearSearch(setStaySearch)}>Clear search</Button></div>}
+          {stayStatus === "success" && matches.length === 0 && <div className="empty-state"><h3>No stays found</h3><p>Try another search.</p><Button variant="secondary" onClick={() => clearSearch(setStaySearch)}>Clear search</Button></div>}
         </div>
       </main>;
       break;
+    }
     case "stay-detail":
-      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("stay-search")}><Icon name="back" size={16} /> Accommodation</button><div className={`stay-art detail-stay ${selectedStay.color}`}><span>STAY NEAR CARE</span><span className="stay-sun">☼</span></div><div className="detail-title-row"><div><span className="eyebrow">SAMPLE PROPERTY</span><h1>{selectedStay.name}</h1><p>{selectedStay.type} <span className="separator">·</span> {selectedStay.location}</p></div><span className="rating large">★ {selectedStay.rating}</span></div><div className="info-card"><h3>A comfortable place to recharge</h3><p>This sample property is shown for interface preview. Check directly with a property for verified amenities, price, dates and policies.</p><div className="tag-row"><span>Wi-Fi · sample</span><span>Accessible entry · sample</span><span>Kitchen · sample</span></div></div><div className="notice-strip">No live room availability or rates are shown.</div><Button onClick={() => go("stay-reservation")}>Request a sample stay <Icon name="arrow" size={18} /></Button></main>;
+      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("stay-search")}><Icon name="back" size={16} /> Accommodation</button><div className="stay-art detail-stay lilac-stay"><span>STAY NEAR CARE</span><span className="stay-sun">☼</span></div><div className="detail-title-row"><div><span className="eyebrow">SYNTHETIC PILOT PROPERTY · VITALSGO API</span><h1>{selectedApiStay?.name ?? "Property"}</h1><p style={{ textTransform: "capitalize" }}>{selectedApiStay?.category} <span className="separator">·</span> {selectedApiStay?.destination}</p></div><DemoTag /></div><p className="body-copy">{selectedApiStay?.description}</p><div className="info-card"><h3>Indicative rate</h3><div className="tag-row"><span>{selectedApiStay ? formatPrice(selectedApiStay.indicativePricing) : ""}</span><span>Up to {selectedApiStay?.maxGuestsPerRoom} guests per room</span><span>{selectedApiStay?.demoInventory.rooms} sample rooms</span></div><p className="fine-print">This is a synthetic sample listing, not a verified property. Rates and availability are not provider-confirmed.</p></div><div className="notice-strip">No live room availability or payment. Your request stays pending until the property confirms.</div><Button onClick={() => go("stay-reservation")}>Request this stay <Icon name="arrow" size={18} /></Button></main>;
       break;
-    case "stay-reservation":
-      content = <main className="main-content narrow">{pageHeader("Review your stay", "Send no payment—this is only a demo.")}<div className="summary-card"><div className="summary-icon lilac"><Icon name="home" /></div><div><span className="eyebrow">SAMPLE PROPERTY</span><h2>{selectedStay.name}</h2><p>{demoDates?.stayRange ?? "Sample stay dates"} · 2 guests</p><span className="summary-line">Synthetic listing · No price provided</span></div></div><form className="stack-form" onSubmit={e => submit(e, "stay-confirmation")}><Field label="Guest name" placeholder="Your name" required /><Field label="Email address" type="email" placeholder="you@example.com" required /><label className="checkbox-line"><input type="checkbox" required /> I understand this is not a real reservation.</label><StatusNote status={status} success="Sample stay request created." /><Button type="submit" disabled={status === "loading"}>{status === "loading" ? "Submitting…" : "Continue with demo"}</Button></form><p className="fine-print">No reservation, payment or message is sent to a property.</p></main>;
+    case "stay-reservation": {
+      const nights = Math.max(0, Math.round((new Date(`${stayCheckOut}T00:00:00Z`).getTime() - new Date(`${stayCheckIn}T00:00:00Z`).getTime()) / 86400000));
+      content = <main className="main-content narrow">{pageHeader("Request your stay", "Send no payment — the property has not confirmed anything.", false)}<div className="summary-card"><div className="summary-icon lilac"><Icon name="home" /></div><div><span className="eyebrow">PILOT PROPERTY · NOT PROVIDER-CONFIRMED</span><h2>{selectedApiStay?.name}</h2><p>{selectedApiStay?.destination}</p><span className="summary-line">{selectedApiStay ? formatPrice(selectedApiStay.indicativePricing) : ""}</span></div></div><form className="stack-form" onSubmit={confirmStayBooking}><label className="field"><span>Check-in</span><select value={stayCheckIn} onChange={e => setStayCheckIn(e.target.value)}>{pilotDateOptions(14).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label><label className="field"><span>Check-out</span><select value={stayCheckOut} onChange={e => setStayCheckOut(e.target.value)}>{pilotDateOptions(14).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label><label className="field"><span>Guests</span><select value={stayGuests} onChange={e => setStayGuests(Number(e.target.value))}>{Array.from({ length: selectedApiStay?.maxGuestsPerRoom ?? 3 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}</option>)}</select></label>{nights > 0 ? <p className="fine-print">{nights} night{nights === 1 ? "" : "s"}.</p> : <p className="status status-error" role="alert">Check-out must be after check-in.</p>}<label className="checkbox-line"><input type="checkbox" required /> I understand this is a synthetic request and the property has not confirmed a booking.</label><StatusNote status={status} success="Submitting your request…" error={stayBookingError || "Your stay request could not be submitted."} /><Button type="submit" disabled={status === "loading" || nights <= 0}>{status === "loading" ? "Submitting…" : "Submit stay request"}</Button></form><p className="fine-print">No payment is taken. The request persists as a synthetic record that stays pending until a property staff member confirms it.</p></main>;
       break;
+    }
     case "stay-confirmation":
-      content = <main className="center-page success-page"><div className="success-icon"><Icon name="check" size={36} /></div><span className="eyebrow">DEMO FLOW COMPLETE</span><h1>Your sample stay<br />is ready to review.</h1><p>This is a simulated request only. Nothing has been reserved or paid for.</p><div className="reference-card"><span>SAMPLE PROPERTY</span><b>{selectedStay.name}</b><small>{demoDates?.stayRange ?? "Sample stay dates"} · Synthetic availability</small></div><Button onClick={() => go("trip")}>View trip overview <Icon name="arrow" size={18} /></Button><Button variant="text" onClick={() => go("stay-search")}>Explore other stays</Button></main>;
+      content = <main className="center-page success-page"><div className="success-icon"><Icon name="check" size={36} /></div><span className="eyebrow">REQUEST RECORDED · NOT PROVIDER-CONFIRMED</span><h1>Your stay request<br />has been recorded.</h1><p>{stayBookingRef?.message ?? "This is a synthetic request. The property has not confirmed a reservation."}</p><div className="reference-card"><span>REQUEST REFERENCE</span><b>{stayBookingRef?.reference ?? "—"}</b><small>{stayBookingRef?.property.name} · {stayBookingRef?.roomType} · {stayBookingRef ? `${stayBookingRef.stay.checkIn} → ${stayBookingRef.stay.checkOut}` : ""}</small></div><Button onClick={() => go("stay-search")}>Explore other stays <Icon name="arrow" size={18} /></Button><Button variant="text" onClick={() => go("home")}>Back to home</Button></main>;
       break;
     case "profile":
       content = <main className="main-content">{pageHeader("Your profile", "A few details to make your experience yours.")}<div className="profile-card"><span className="profile-avatar">{demoProfileName.trim().charAt(0).toUpperCase()}</span><div><h2>{demoProfileName}</h2><p>{demoProfileEmail} · Demo profile</p><button className="inline-link" onClick={() => go("settings")}>Edit profile</button></div></div><div className="settings-group"><span className="eyebrow">PREFERENCES</span><button className="wide-row" onClick={() => go("settings")}><span className="row-icon peach"><Icon name="menu" /></span><span><b>Settings</b><small>Personal details and app preferences</small></span><Icon name="arrow" size={17} /></button><button className="wide-row" onClick={() => go("security")}><span className="row-icon teal"><Icon name="lock" /></span><span><b>Security & privacy</b><small>Keep your account protected</small></span><Icon name="arrow" size={17} /></button><button className="wide-row" onClick={() => go("notifications")}><span className="row-icon lilac"><Icon name="bell" /></span><span><b>Notifications</b><small>Choose what you hear from us</small></span><Icon name="arrow" size={17} /></button><button className="wide-row" onClick={() => go("help")}><span className="row-icon peach"><span>?</span></span><span><b>Help & support</b><small>Answers and friendly support</small></span><Icon name="arrow" size={17} /></button><button className="wide-row" onClick={() => go("review")}><span className="row-icon teal"><span>♡</span></span><span><b>Share feedback</b><small>Help us do better</small></span><Icon name="arrow" size={17} /></button></div><div className="logout-row"><Button variant="text" onClick={() => go("logout")}>Sign out</Button><button className="inline-link danger-link" onClick={() => go("deletion")}>Request account deletion</button></div><p className="fine-print">VitalsGo is a demo. Account actions are not transmitted.</p></main>;
@@ -928,7 +992,7 @@ export default function TravelerApp() {
   if (screen === "privacy") {
     content = <main className="main-content narrow">{pageHeader("Your privacy", "Account and support information is protected by authenticated API access.")}<div className="privacy-content"><p>Nearby hospital search uses your location only after you choose to search. VitalsGo sends the coordinates to the VitalsGo API, which queries Google Places server-side to find hospitals within 7.5 km. Your location is never sent to third parties from your browser.</p><p>Nearby listings are third-party data and are not independently verified. Do not rely on this app for emergency care.</p></div></main>;
   }
-  const liveScreens = new Set(["welcome", "onboarding", "auth", "profile-setup", "home", "explore", "hospital-results", "hospital-details", "doctor-profile", "slots", "appointment-details", "booking-review", "booking-confirmation", "reschedule", "journey", "profile", "settings", "help", "ticket", "ticket-detail", "privacy", "emergency", "logout"]);
+  const liveScreens = new Set(["welcome", "onboarding", "auth", "profile-setup", "home", "explore", "hospital-results", "hospital-details", "doctor-profile", "slots", "appointment-details", "booking-review", "booking-confirmation", "reschedule", "journey", "stay-search", "stay-detail", "stay-reservation", "stay-confirmation", "profile", "settings", "help", "ticket", "ticket-detail", "privacy", "emergency", "logout"]);
   if (!liveScreens.has(screen)) {
     content = <main className="main-content narrow">{pageHeader("Not available yet", "This workflow is not connected to a live VitalsGo service. No sample records are shown.")}<Button variant="secondary" onClick={() => go("home")}>Return home</Button></main>;
   }

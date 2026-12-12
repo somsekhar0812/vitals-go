@@ -15,6 +15,39 @@ export interface ApiPage<T> {
   totalPages: number;
 }
 
+export interface ApiAccommodation {
+  id: string;
+  name: string;
+  destination: string;
+  description: string;
+  category: string;
+  maxGuestsPerRoom: number;
+  demoInventory: { rooms: number; source: string };
+  indicativePricing: { currency: string; nightlyAmount: number | null; source: string; isQuote: boolean };
+  isDemo: boolean;
+  availabilityStatus?: string;
+}
+
+export interface AccommodationBookingRecord {
+  id: string;
+  reference: string;
+  propertyId: string;
+  property: { name: string; address: string; city: string };
+  roomType: string;
+  stay: { checkIn: string; checkOut: string };
+  guests: number;
+  status: string;
+  confirmationStatus: string;
+  isDemo: boolean;
+  dataSource: string;
+  message: string;
+}
+
+export function formatPrice(pricing: ApiAccommodation["indicativePricing"]): string {
+  if (pricing.nightlyAmount === null) return "Price on request";
+  return `${pricing.currency} ${pricing.nightlyAmount.toLocaleString("en-IN")} / night`;
+}
+
 export interface NearbyFacility {
   id: string;
   name: string;
