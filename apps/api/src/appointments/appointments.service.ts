@@ -1,0 +1,336 @@
+import { Injectable, HttpStatus } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { randomUUID } from "node:crypto";
+import { apiError } from "./api-error.js";
+import { PrismaService } from "../database/prisma.service.js";
+
+const ACTIVE_APPOINTMENT_STATES = ["REQUESTED", "CONFIRMED"] as const;
+const TIME_ZONE = "Asia/Kolkata";
+
+@Injectable()
+export class AppointmentsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async create(patientId: string, input: unknown) {
+    const body = this.asObject(input);
+    if (
+      Object.keys(body).some(
+        (key) =>
+          !["doctorId", "slotId", "date", "reason", "notes"].includes(key),
+      )
+    ) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        "INVALID_APPOINTMENT",
+        "The appointment request contains unsupported fields.",
+      );
+    }
+    const doctorId = this.uuid(body.doctorId, "doctorId");
+    const slotId = this.uuid(body.slotId, "slotId");
+    const date = this.date(body.date);
+    const reason = this.optionalText(body.reason, "reason", 500);
+    const notes = this.optionalText(body.notes, "notes", 2000);
+    const slot = await this.prisma.appointmentSlot.findUnique({
+      where: { id: slotId },
+      include: { doctor: true },
+    });
+    if (
+      !slot ||
+      slot.doctorId !== doctorId ||
+      this.dateAtHospitalTime(slot.startsAt) !== date
+    ) {
+      throw apiError(
+        HttpStatus.CONFLICT,
+        "SLOT_UNAVAILABLE",
+        "The selected slot is not available.",
+      );
+    }
+
+    const appointment = await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`
+          SELECT pg_advisory_xact_lock(hashtext(${patientId}))::text AS lock
+        `;
+        const existing = await tx.appointment.findMany({
+          where: {
+            travelerId: patientId,
+            status: { in: [...ACTIVE_APPOINTMENT_STATES] },
+          },
+          include: { slot: true },
+        });
+        const hasOverlap = existing.some(
+          (appointment) =>
+            appointment.slot &&
+            appointment.slot.startsAt < slot.endsAt &&
+            appointment.slot.endsAt > slot.startsAt,
+        );
+        if (hasOverlap) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            "APPOINTMENT_CONFLICT",
+            "You already have an appointment at that time.",
+          );
+        }
+
+        const claimed = await tx.appointmentSlot.updateMany({
+          where: { id: slotId, status: "AVAILABLE" },
+          data: { status: "BOOKED" },
+        });
+        if (claimed.count !== 1) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            "SLOT_UNAVAILABLE",
+            "The selected slot is no longer available.",
+          );
+        }
+
+        const id = randomUUID();
+        const created = await tx.appointment.create({
+          data: {
+            id,
+            reference: `VG-${id.slice(0, 8).toUpperCase()}`,
+            travelerId: patientId,
+            hospitalId: slot.doctor.hospitalId,
+            doctorId,
+            slotId,
+            status: "REQUESTED",
+            reason,
+            notes,
+            events: {
+              create: {
+                eventType: "REQUESTED",
+                details: { source: "synthetic_demo" },
+              },
+            },
+          },
+          include: {
+            slot: true,
+            doctor: { select: { name: true } },
+            hospital: { select: { name: true, address: true, city: true } },
+          },
+        });
+        return created;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+
+    return this.publicAppointment(appointment);
+  }
+
+  async listMine(patientId: string, page: number, limit: number) {
+    const where = { travelerId: patientId };
+    const [total, appointments] = await this.prisma.$transaction([
+      this.prisma.appointment.count({ where }),
+      this.prisma.appointment.findMany({
+        where,
+        include: {
+          slot: true,
+          doctor: { select: { name: true } },
+          hospital: { select: { name: true, address: true, city: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+    ]);
+    return {
+      items: appointments.map((item) => this.publicAppointment(item)),
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+      dataSource: "postgresql",
+    };
+  }
+
+  async getById(patientId: string, appointmentId: string) {
+    if (!this.isUuid(appointmentId)) {
+      throw this.notFound();
+    }
+    const appointment = await this.prisma.appointment.findFirst({
+      where: { id: appointmentId, travelerId: patientId },
+      include: {
+        slot: true,
+        doctor: { select: { name: true } },
+        hospital: { select: { name: true, address: true, city: true } },
+      },
+    });
+    if (!appointment) throw this.notFound();
+    return this.publicAppointment(appointment);
+  }
+
+  async cancel(patientId: string, appointmentId: string) {
+    if (!this.isUuid(appointmentId)) throw this.notFound();
+    return this.prisma.$transaction(async (tx) => {
+      const appointment = await tx.appointment.findFirst({
+        where: { id: appointmentId, travelerId: patientId },
+        include: { slot: true },
+      });
+      if (!appointment) throw this.notFound();
+      if (appointment.status !== "REQUESTED") {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          "INVALID_STATUS_TRANSITION",
+          "This appointment cannot be cancelled.",
+        );
+      }
+      const updated = await tx.appointment.update({
+        where: { id: appointment.id },
+        data: {
+          status: "CANCELLED",
+          events: { create: { eventType: "CANCELLED" } },
+        },
+        include: {
+          slot: true,
+          doctor: { select: { name: true } },
+          hospital: { select: { name: true, address: true, city: true } },
+        },
+      });
+      if (appointment.slot) {
+        await tx.appointmentSlot.updateMany({
+          where: { id: appointment.slot.id, status: "BOOKED" },
+          data: { status: "AVAILABLE" },
+        });
+      }
+      return this.publicAppointment(updated);
+    });
+  }
+
+  private publicAppointment(appointment: {
+    id: string;
+    reference: string;
+    doctorId: string;
+    hospitalId: string;
+    status: string;
+    createdAt: Date;
+    updatedAt: Date;
+    slot: {
+      id: string;
+      startsAt: Date;
+      endsAt: Date;
+      timezone: string;
+    } | null;
+    doctor: { name: string };
+    hospital: { name: string; address: string; city: string };
+  }) {
+    if (!appointment.slot) {
+      throw apiError(
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        "APPOINTMENT_SLOT_MISSING",
+        "The appointment slot is unavailable.",
+      );
+    }
+    return {
+      id: appointment.id,
+      reference: appointment.reference,
+      doctorId: appointment.doctorId,
+      doctorName: appointment.doctor.name,
+      hospitalId: appointment.hospitalId,
+      hospital: appointment.hospital,
+      slotId: appointment.slot.id,
+      date: this.dateAtHospitalTime(appointment.slot.startsAt),
+      startTime: this.timeAtHospitalTime(appointment.slot.startsAt),
+      endTime: this.timeAtHospitalTime(appointment.slot.endsAt),
+      timezone: appointment.slot.timezone,
+      status: appointment.status.toLowerCase(),
+      source: "synthetic-demo" as const,
+      confirmationStatus: "not_confirmed" as const,
+      message:
+        "Synthetic demo request only; no provider availability or appointment was confirmed.",
+      createdAt: appointment.createdAt.toISOString(),
+      updatedAt: appointment.updatedAt.toISOString(),
+    };
+  }
+
+  private asObject(input: unknown): Record<string, unknown> {
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        "INVALID_APPOINTMENT",
+        "A valid appointment request is required.",
+      );
+    }
+    return input as Record<string, unknown>;
+  }
+
+  private uuid(value: unknown, field: string): string {
+    if (typeof value !== "string" || !this.isUuid(value)) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        "INVALID_APPOINTMENT",
+        `A valid ${field} is required.`,
+      );
+    }
+    return value;
+  }
+
+  private isUuid(value: string): boolean {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      value,
+    );
+  }
+
+  private date(value: unknown): string {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        "INVALID_APPOINTMENT",
+        "A valid appointment date is required.",
+      );
+    }
+    const date = new Date(`${value}T00:00:00.000Z`);
+    if (
+      Number.isNaN(date.valueOf()) ||
+      date.toISOString().slice(0, 10) !== value
+    ) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        "INVALID_APPOINTMENT",
+        "A valid appointment date is required.",
+      );
+    }
+    return value;
+  }
+
+  private optionalText(value: unknown, field: string, maxLength: number) {
+    if (value === undefined || value === null) return undefined;
+    if (
+      typeof value !== "string" ||
+      value.trim().length === 0 ||
+      value.length > maxLength
+    ) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        "INVALID_APPOINTMENT",
+        `A valid ${field} is required.`,
+      );
+    }
+    return value.trim();
+  }
+
+  private dateAtHospitalTime(date: Date): string {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: TIME_ZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date);
+  }
+
+  private timeAtHospitalTime(date: Date): string {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: TIME_ZONE,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(date);
+  }
+
+  private notFound() {
+    return apiError(
+      HttpStatus.NOT_FOUND,
+      "APPOINTMENT_NOT_FOUND",
+      "Appointment not found.",
+    );
+  }
+}

@@ -1,0 +1,31 @@
+import { StyleSheet } from "react-native";
+import { colors } from "@/theme/colors";
+
+export const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.background },
+  content: { flexGrow: 1, width: "100%", maxWidth: 880, alignSelf: "center", paddingHorizontal: 24, paddingTop: 16, paddingBottom: 32, gap: 16 },
+  heading: { color: colors.text, fontSize: 28, lineHeight: 36, fontWeight: "600" },
+  identity: { flexDirection: "row", alignItems: "center", gap: 16, padding: 16, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceRaised },
+  avatar: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary, borderWidth: 2, borderColor: colors.surface },
+  initials: { color: colors.primaryText, fontSize: 22, fontWeight: "600" },
+  identityCopy: { flex: 1, minWidth: 0 },
+  eyebrow: { color: colors.muted, fontSize: 13, lineHeight: 18, fontWeight: "500" },
+  name: { marginTop: 2, color: colors.text, fontSize: 20, lineHeight: 26, fontWeight: "600" },
+  email: { marginTop: 3, color: colors.muted, fontSize: 14, lineHeight: 20 },
+  bookingCard: { padding: 16, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  sectionLabel: { color: colors.text, fontSize: 17, lineHeight: 23, fontWeight: "600" },
+  bookingName: { marginTop: 10, color: colors.text, fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  bookingMeta: { marginTop: 4, color: colors.muted, fontSize: 14, lineHeight: 20 },
+  badge: { alignSelf: "flex-start", marginTop: 8, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 7, backgroundColor: colors.surfaceRaised, color: colors.primary, fontSize: 12, lineHeight: 17, fontWeight: "500", textTransform: "capitalize" },
+  emptyText: { marginTop: 6, color: colors.muted, fontSize: 14, lineHeight: 21 },
+  primaryButton: { minHeight: 44, marginTop: 12, paddingHorizontal: 16, alignSelf: "flex-start", alignItems: "center", justifyContent: "center", borderRadius: 9, backgroundColor: colors.primary },
+  primaryText: { color: colors.primaryText, fontSize: 14, fontWeight: "600" },
+  secondaryButton: { minHeight: 40, marginTop: 6, alignSelf: "flex-start", justifyContent: "center", paddingHorizontal: 2 },
+  secondaryText: { color: colors.primary, fontSize: 14, fontWeight: "500" },
+  list: { overflow: "hidden", borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  row: { minHeight: 56, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: colors.border },
+  rowIcon: { width: 32, height: 32, marginRight: 12, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceRaised },
+  rowText: { flex: 1, color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: "500" },
+  loading: { paddingTop: 6, color: colors.muted, fontSize: 14, lineHeight: 20 },
+  error: { marginTop: 8, color: colors.error, fontSize: 14, lineHeight: 20 },
+});

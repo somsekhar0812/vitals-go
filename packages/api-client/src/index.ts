@@ -1,0 +1,195 @@
+import type {
+  ApiError,
+  Page,
+  PageQuery,
+  Profile,
+  ProfilePatch,
+  PublicAppConfig,
+} from "@vitalsgo/contracts";
+
+export interface ApiClientOptions {
+  baseUrl?: string;
+  getAccessToken?: () => string | undefined;
+  fetch?: typeof fetch;
+}
+
+export class ApiClientError extends Error {
+  constructor(
+    public readonly statusCode: number,
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiClientError";
+  }
+}
+
+type Query = object;
+
+export function createApiClient(options: ApiClientOptions = {}) {
+  const baseUrl = (options.baseUrl ?? "").replace(/\/$/, "");
+  const fetcher = options.fetch ?? fetch;
+
+  async function request<T>(
+    path: string,
+    init: RequestInit = {},
+    query?: Query,
+  ): Promise<T> {
+    const url = new URL(`${baseUrl}/api${path}`, globalThis.location?.origin ?? "http://localhost");
+    for (const [key, value] of Object.entries(query ?? {})) {
+      if (value !== undefined) url.searchParams.set(key, String(value));
+    }
+
+    const headers = new Headers(init.headers);
+    if (init.body !== undefined) headers.set("content-type", "application/json");
+    const token = options.getAccessToken?.();
+    if (token) headers.set("authorization", `Bearer ${token}`);
+
+    const response = await fetcher(url, { ...init, headers });
+    if (response.status === 204) return undefined as T;
+
+    const body: unknown = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      const error = body as Partial<ApiError> | undefined;
+      throw new ApiClientError(
+        response.status,
+        error?.code ?? "REQUEST_FAILED",
+        error?.message ?? "The request could not be completed",
+      );
+    }
+    return body as T;
+  }
+
+  const get = <T>(path: string, query?: Query) => request<T>(path, {}, query);
+  const post = <T>(path: string, body?: unknown) =>
+    request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+  const patch = <T>(path: string, body: unknown) =>
+    request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
+  const put = <T>(path: string, body: unknown) =>
+    request<T>(path, { method: "PUT", body: JSON.stringify(body) });
+  const del = <T>(path: string) => request<T>(path, { method: "DELETE" });
+  const id = (value: string) => encodeURIComponent(value);
+
+  return {
+    config: () => get<PublicAppConfig>("/app/config"),
+    auth: {
+      register: <T>(body: unknown) => post<T>("/auth/register", body),
+      login: <T>(body: unknown) => post<T>("/auth/login", body),
+      logout: <T>() => post<T>("/auth/logout"),
+      requestOtp: <T>(body: unknown) => post<T>("/auth/otp/request", body),
+      verifyOtp: <T>(body: unknown) => post<T>("/auth/otp/verify", body),
+    },
+    me: {
+      get: () => get<Profile>("/me"),
+      update: (body: ProfilePatch) => patch<Profile>("/me", body),
+      updatePreferences: <T>(body: unknown) => patch<T>("/me/preferences", body),
+      requestDeletion: <T>() => post<T>("/me/deletion-request"),
+    },
+    hospitals: {
+      list: <T>(query: PageQuery & { city?: string; specialtyId?: string; q?: string }) =>
+        get<Page<T>>("/hospitals", query),
+      get: <T>(hospitalId: string) => get<T>(`/hospitals/${id(hospitalId)}`),
+      doctors: <T>(hospitalId: string, query?: PageQuery) =>
+        get<Page<T>>(`/hospitals/${id(hospitalId)}/doctors`, query),
+      services: <T>(hospitalId: string, query?: PageQuery) =>
+        get<Page<T>>(`/hospitals/${id(hospitalId)}/services`, query),
+    },
+    specialties: {
+      list: <T>(query: PageQuery & { q?: string } = {}) => get<Page<T>>("/specialties", query),
+    },
+    doctors: {
+      list: <T>(query: PageQuery & { city?: string; specialtyId?: string; q?: string } = {}) =>
+        get<Page<T>>("/doctors", query),
+      get: <T>(doctorId: string) => get<T>(`/doctors/${id(doctorId)}`),
+      slots: <T>(doctorId: string, date: string) =>
+        get<Page<T>>(`/doctors/${id(doctorId)}/slots`, { date }),
+    },
+    appointments: {
+      create: <T>(body: unknown) => post<T>("/appointments", body),
+      mine: <T>(query: PageQuery = {}) => get<Page<T>>("/appointments/me", query),
+      get: <T>(appointmentId: string) => get<T>(`/appointments/${id(appointmentId)}`),
+      cancel: <T>(appointmentId: string) =>
+        post<T>(`/appointments/${id(appointmentId)}/cancel`),
+    },
+    medicalDocuments: {
+      list: <T>(query: PageQuery = {}) => get<Page<T>>("/medical-documents", query),
+      requestUploadUrl: <T>(body: unknown) => post<T>("/medical-documents/upload-url", body),
+      register: <T>(body: unknown) => post<T>("/medical-documents", body),
+      get: <T>(documentId: string) => get<T>(`/medical-documents/${id(documentId)}`),
+      requestDownloadUrl: <T>(documentId: string) =>
+        post<T>(`/medical-documents/${id(documentId)}/download-url`),
+      update: <T>(documentId: string, body: unknown) =>
+        patch<T>(`/medical-documents/${id(documentId)}`, body),
+      remove: (documentId: string) => del<void>(`/medical-documents/${id(documentId)}`),
+    },
+    consents: {
+      list: <T>(query: PageQuery = {}) => get<Page<T>>("/consents", query),
+      grant: <T>(body: unknown) => post<T>("/consents", body),
+      get: <T>(consentId: string) => get<T>(`/consents/${id(consentId)}`),
+      revoke: <T>(consentId: string) => post<T>(`/consents/${id(consentId)}/revoke`),
+      accessLog: <T>(consentId: string, query: PageQuery = {}) =>
+        get<Page<T>>(`/consents/${id(consentId)}/access-log`, query),
+    },
+    accommodations: {
+      list: <T>(query: PageQuery & { destination?: string; checkIn?: string; checkOut?: string }) =>
+        get<Page<T>>("/accommodations", query),
+      get: <T>(propertyId: string) => get<T>(`/accommodations/${id(propertyId)}`),
+      availability: <T>(propertyId: string, query: { checkIn: string; checkOut: string }) =>
+        get<T>(`/accommodations/${id(propertyId)}/availability`, query),
+    },
+    accommodationBookings: {
+      create: <T>(body: unknown) => post<T>("/accommodation-bookings", body),
+      mine: <T>(query: PageQuery = {}) => get<Page<T>>("/accommodation-bookings/me", query),
+      get: <T>(bookingId: string) => get<T>(`/accommodation-bookings/${id(bookingId)}`),
+    },
+    notifications: {
+      list: <T>(query: PageQuery = {}) => get<Page<T>>("/notifications", query),
+      updatePreferences: <T>(body: unknown) => patch<T>("/notifications/preferences", body),
+    },
+    help: {
+      list: <T>() => get<T>("/help"),
+    },
+    supportTickets: {
+      create: <T>(body: unknown) => post<T>("/support-tickets", body),
+      listMine: <T>() => get<T>("/support-tickets/me"),
+      get: <T>(ticketId: string) => get<T>(`/support-tickets/${id(ticketId)}`),
+    },
+    admin: {
+      dashboard: <T>() => get<T>("/admin/dashboard"),
+      organizations: <T>() => get<T>("/admin/organizations"),
+      createHospital: <T>(body: unknown) => post<T>("/admin/organizations/hospitals", body),
+      createAccommodation: <T>(body: unknown) => post<T>("/admin/organizations/accommodations", body),
+      verificationApplications: <T>() => get<T>("/admin/verification-applications"),
+      reviewVerification: <T>(applicationId: string, body: unknown) =>
+        patch<T>(`/admin/verification-applications/${id(applicationId)}`, body),
+      supportTickets: <T>() => get<T>("/admin/support-tickets"),
+      updateSupportTicket: <T>(ticketId: string, body: unknown) =>
+        patch<T>(`/admin/support-tickets/${id(ticketId)}`, body),
+    },
+    provider: {
+      dashboard: <T>() => get<T>("/provider/dashboard"),
+      appointments: <T>() => get<T>("/provider/appointments"),
+      hospital: <T>() => get<T>("/provider/hospital"),
+      updateHospital: <T>(body: unknown) => patch<T>("/provider/hospital", body),
+      doctors: <T>() => get<T>("/provider/doctors"),
+      updateAppointmentStatus: <T>(appointmentId: string, body: unknown) =>
+        patch<T>(`/provider/appointments/${id(appointmentId)}/status`, body),
+    },
+    property: {
+      dashboard: <T>() => get<T>("/property/dashboard"),
+      reservations: <T>() => get<T>("/property/reservations"),
+      profile: <T>() => get<T>("/property/profile"),
+      updateProfile: <T>(body: unknown) => patch<T>("/property/profile", body),
+      inventory: <T>() => get<T>("/property/inventory"),
+      updateInventory: <T>(body: unknown) => put<T>("/property/inventory", body),
+      rates: <T>() => get<T>("/property/rates"),
+      updateRate: <T>(body: unknown) => put<T>("/property/rates", body),
+      updateReservationStatus: <T>(reservationId: string, body: unknown) =>
+        patch<T>(`/property/reservations/${id(reservationId)}/status`, body),
+    },
+    reviews: {
+      create: <T>(body: unknown) => post<T>("/reviews", body),
+      mine: <T>(query: PageQuery = {}) => get<Page<T>>("/reviews/me", query),
+    },
+  };
+}

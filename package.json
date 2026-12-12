@@ -1,0 +1,20 @@
+{
+  "name": "vitalsgo",
+  "private": true,
+  "packageManager": "pnpm@9.15.5",
+  "scripts": {
+    "build": "pnpm --filter @vitalsgo/api... build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @vitalsgo/validation --filter @vitalsgo/api test",
+    "db:generate": "pnpm --filter @vitalsgo/api db:generate",
+    "db:validate": "pnpm --filter @vitalsgo/api db:validate",
+    "db:migrate:dev": "pnpm --filter @vitalsgo/api db:migrate:dev",
+    "db:migrate:deploy": "pnpm --filter @vitalsgo/api db:migrate:deploy",
+    "db:seed": "pnpm --filter @vitalsgo/api db:seed",
+    "db:bootstrap-admin": "pnpm --filter @vitalsgo/api db:bootstrap-admin"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

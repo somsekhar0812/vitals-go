@@ -1,0 +1,37 @@
+import { StyleSheet } from "react-native";
+import { colors } from "@/theme/colors";
+
+export const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: colors.background },
+  content: { width: "100%", maxWidth: 960, alignSelf: "center", justifyContent: "flex-start", paddingHorizontal: 24, paddingTop: 16, paddingBottom: 32 },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  title: { color: colors.text, fontSize: 26, lineHeight: 34, fontWeight: "600" },
+  refresh: { minWidth: 68, minHeight: 40, alignItems: "center", justifyContent: "center", paddingHorizontal: 12, borderRadius: 9, backgroundColor: colors.surfaceRaised },
+  refreshText: { color: colors.primary, fontSize: 14, fontWeight: "600" },
+  intro: { marginTop: 4, color: colors.muted, fontSize: 14, lineHeight: 21 },
+  tabs: { alignItems: "center", gap: 8, paddingVertical: 10 },
+  tab: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: 9, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  tabSelected: { borderColor: colors.primary, backgroundColor: colors.surfaceRaised },
+  tabText: { color: colors.text, fontSize: 13, fontWeight: "500" },
+  tabTextSelected: { color: colors.primary, fontWeight: "600" },
+  card: { marginTop: 8, padding: 16, borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.surface },
+  doctor: { color: colors.text, fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  meta: { marginTop: 5, color: colors.muted, fontSize: 13, lineHeight: 19 },
+  reference: { marginTop: 10, color: colors.text, fontSize: 12, fontWeight: "500" },
+  badge: { alignSelf: "flex-start", marginTop: 8, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 7, backgroundColor: colors.surfaceRaised, color: colors.primary, fontSize: 11, fontWeight: "500" },
+  badgeDemo: { backgroundColor: colors.warningSurface, color: colors.warningText },
+  demoNotice: { marginTop: 4, padding: 12, borderRadius: 10, backgroundColor: colors.warningSurface, color: colors.warningText, fontSize: 13, lineHeight: 19, fontWeight: "500" },
+  empty: { marginTop: 10, padding: 18, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  emptyTitle: { color: colors.text, fontSize: 17, lineHeight: 23, fontWeight: "600" },
+  emptyText: { marginTop: 7, color: colors.muted, fontSize: 14, lineHeight: 21 },
+  actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 12 },
+  emptyAction: { minHeight: 42, alignSelf: "flex-start", justifyContent: "center", marginTop: 8, paddingHorizontal: 14, borderRadius: 9, backgroundColor: colors.primary },
+  emptyActionText: { color: colors.primaryText, fontSize: 14, fontWeight: "600" },
+  secondaryAction: { minHeight: 42, alignSelf: "flex-start", justifyContent: "center", marginTop: 8, paddingHorizontal: 13, borderRadius: 9, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  link: { color: colors.primary, fontSize: 14, fontWeight: "500" },
+  note: { marginTop: 12, color: colors.muted, fontSize: 13, lineHeight: 19 },
+  error: { marginTop: 14, color: colors.error, fontSize: 14, lineHeight: 20 },
+  retry: { minHeight: 44, alignSelf: "flex-start", justifyContent: "center" },
+  more: { minHeight: 42, alignSelf: "flex-start", alignItems: "center", justifyContent: "center", marginTop: 12, paddingHorizontal: 14, borderRadius: 9, borderWidth: 1, borderColor: colors.primary },
+  moreText: { color: colors.primary, fontSize: 14, fontWeight: "500" }
+});

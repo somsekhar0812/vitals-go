@@ -1,0 +1,1 @@
+export { DoctorProfileScreen } from "./DoctorProfileScreen";

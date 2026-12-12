@@ -1,0 +1,1 @@
+export { UploadMedicalDocumentScreen } from "./UploadMedicalDocumentScreen";

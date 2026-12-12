@@ -1,0 +1,33 @@
+import { StyleSheet } from "react-native";
+import { colors } from "@/theme/colors";
+
+export const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: colors.background },
+  content: { flexGrow: 1, width: "100%", maxWidth: 680, alignSelf: "center", paddingHorizontal: 20, paddingTop: 18, paddingBottom: 28 },
+  topRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  back: { minHeight: 44, minWidth: 44, justifyContent: "center" },
+  backText: { color: colors.primary, fontSize: 15, fontWeight: "600" },
+  title: { flex: 1, color: colors.text, fontSize: 24, lineHeight: 31, fontWeight: "700" },
+  query: { marginTop: 6, color: colors.muted, fontSize: 14 },
+  mode: { marginTop: 15, padding: 12, borderRadius: 12, backgroundColor: "#FFF0E9", color: "#713F30", fontSize: 13, lineHeight: 19, fontWeight: "600" },
+  freshness: { marginTop: 10, color: colors.muted, fontSize: 12, lineHeight: 18 },
+  controls: { flexDirection: "row", justifyContent: "space-between", gap: 8, marginTop: 17 },
+  toggles: { flexDirection: "row", gap: 6, flex: 1 },
+  toggle: { minHeight: 42, justifyContent: "center", paddingHorizontal: 11, borderWidth: 1, borderColor: "#D5E3ED", borderRadius: 11, backgroundColor: "#FFFFFF" },
+  toggleActive: { borderColor: colors.primary, backgroundColor: "#E4F0F8" },
+  toggleText: { color: colors.text, fontSize: 13, fontWeight: "600" },
+  mapToggle: { minHeight: 42, justifyContent: "center", paddingHorizontal: 11, borderWidth: 1, borderColor: "#D5E3ED", borderRadius: 11, backgroundColor: "#FFFFFF" },
+  specialties: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 12 },
+  specialtyChip: { minHeight: 38, justifyContent: "center", paddingHorizontal: 12, borderRadius: 999, backgroundColor: "#E4F0F8" },
+  specialtyText: { color: colors.primary, fontSize: 12, fontWeight: "600" },
+  sectionTitle: { marginTop: 23, marginBottom: 10, color: colors.text, fontSize: 17, fontWeight: "700" },
+  card: { marginBottom: 10, padding: 15, borderWidth: 1, borderColor: "#D5E3ED", borderRadius: 15, backgroundColor: "#FFFFFF" },
+  name: { color: colors.text, fontSize: 16, fontWeight: "700" },
+  metadata: { marginTop: 5, color: colors.muted, fontSize: 13, lineHeight: 19 },
+  tag: { alignSelf: "flex-start", marginTop: 9, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999, backgroundColor: "#EDF3F8", color: colors.muted, fontSize: 11, fontWeight: "600" },
+  info: { marginTop: 12, color: colors.muted, fontSize: 13, lineHeight: 19 },
+  error: { marginTop: 18, color: "#9B2C25", fontSize: 14, lineHeight: 20 },
+  retry: { minHeight: 46, alignSelf: "flex-start", justifyContent: "center", paddingHorizontal: 2 },
+  retryText: { color: colors.primary, fontSize: 14, fontWeight: "700" },
+  empty: { marginTop: 16, padding: 16, borderRadius: 14, backgroundColor: "#FFFFFF", color: colors.muted, fontSize: 14, lineHeight: 21 },
+});

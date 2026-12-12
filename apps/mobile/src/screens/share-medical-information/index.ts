@@ -1,0 +1,1 @@
+export { ShareMedicalInformationScreen } from "./ShareMedicalInformationScreen";

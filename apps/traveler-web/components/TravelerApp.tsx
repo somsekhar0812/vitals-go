@@ -1,0 +1,715 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ApiClientError, createApiClient } from "@vitalsgo/api-client";
+import {
+  DEMO_NOTICE,
+  doctors,
+  documents,
+  hospitals,
+  properties,
+} from "@/lib/demo-api";
+import type { Profile } from "@vitalsgo/contracts";
+import type { NearbyProvider, NearbyProvidersResponse } from "@/lib/nearby-providers";
+
+type Tab = "Home" | "Explore" | "My Journey" | "Medical Locker" | "Profile";
+type Screen =
+  | "welcome" | "onboarding" | "auth" | "profile-setup" | "home" | "explore" | "journey" | "locker" | "profile"
+  | "hospital-results" | "hospital-details" | "doctor-profile" | "slots" | "appointment-details" | "booking-review"
+  | "booking-confirmation" | "appointment-detail" | "document-detail" | "share" | "share-revoked"
+  | "trip" | "stay-search" | "stay-detail" | "stay-reservation" | "stay-confirmation" | "settings" | "security"
+  | "notifications" | "notification-preferences" | "preferences" | "help" | "ticket" | "ticket-detail" | "privacy" | "emergency"
+  | "review" | "logout" | "deletion";
+
+type FormStatus = "idle" | "loading" | "success" | "error";
+type DemoDates = {
+  today: string;
+  appointmentLong: string;
+  appointmentShort: string;
+  appointmentDay: string;
+  appointmentMonth: string;
+  stayRange: string;
+  stayRangeShort: string;
+};
+type DemoConsent = {
+  documentId: string;
+  recipient: string;
+  purpose: string;
+  duration: string;
+};
+type NearbySearch = {
+  status: "idle" | "loading" | "success" | "error";
+  hospitals: NearbyProvider[];
+  doctors: NearbyProvider[];
+  message: string;
+};
+
+function getDemoDates(): DemoDates {
+  const timeZone = "Asia/Kolkata";
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  }).formatToParts(new Date());
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(item => item.type === type)?.value;
+  const year = Number(part("year"));
+  const month = Number(part("month"));
+  const day = Number(part("day"));
+  if (![year, month, day].every(Number.isInteger)) throw new Error("Could not determine the current Bengaluru date.");
+
+  const today = new Date(Date.UTC(year, month - 1, day, 12));
+  const appointment = new Date(today);
+  appointment.setUTCDate(appointment.getUTCDate() + ((3 - appointment.getUTCDay() + 7) % 7 || 7));
+  const checkIn = new Date(appointment);
+  checkIn.setUTCDate(checkIn.getUTCDate() - 1);
+  const checkOut = new Date(appointment);
+  checkOut.setUTCDate(checkOut.getUTCDate() + 2);
+
+  const format = (date: Date, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" }).format(date);
+  const stayCheckIn = format(checkIn, { day: "numeric", month: "short" });
+  const stayCheckOut = format(checkOut, { day: "numeric", month: "short" });
+  const stayRangeShort = checkIn.getUTCMonth() === checkOut.getUTCMonth()
+    ? `${checkIn.getUTCDate()} – ${format(checkOut, { day: "numeric" })} ${format(checkOut, { month: "short" })}`
+    : `${stayCheckIn} – ${stayCheckOut}`;
+
+  return {
+    today: format(today, { weekday: "long", day: "numeric", month: "long" }).toUpperCase(),
+    appointmentLong: format(appointment, { weekday: "long", day: "numeric", month: "long" }),
+    appointmentShort: format(appointment, { weekday: "short", day: "numeric", month: "short" }),
+    appointmentDay: format(appointment, { day: "numeric" }),
+    appointmentMonth: format(appointment, { month: "short" }).toUpperCase(),
+    stayRange: `${format(checkIn, { day: "numeric", month: "long" })} – ${format(checkOut, { day: "numeric", month: "long" })}`,
+    stayRangeShort,
+  };
+}
+
+const tabs: { name: Tab; icon: string }[] = [
+  { name: "Home", icon: "home" },
+  { name: "Explore", icon: "search" },
+  { name: "Profile", icon: "profile" },
+];
+
+function Icon({ name, size = 20 }: { name: string; size?: number }) {
+  const paths: Record<string, React.ReactNode> = {
+    cross: <><path d="M12 4v16M4 12h16" /></>,
+    search: <><circle cx="10.8" cy="10.8" r="6.6" /><path d="m16 16 4 4" /></>,
+    heart: <path d="M20.5 8.8c0 4.2-8.5 10-8.5 10s-8.5-5.8-8.5-10A4.7 4.7 0 0 1 12 7a4.7 4.7 0 0 1 8.5 1.8Z" />,
+    pin: <><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z" /><circle cx="12" cy="10" r="2" /></>,
+    calendar: <><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4m8-4v4M4 10h16" /></>,
+    file: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v5h5M9 13h6m-6 3h6" /></>,
+    lock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></>,
+    bell: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4" /></>,
+    arrow: <><path d="M5 12h14m-6-6 6 6-6 6" /></>,
+    back: <><path d="m14 6-6 6 6 6" /></>,
+    plus: <><path d="M12 5v14M5 12h14" /></>,
+    check: <path d="m5 12 4 4L19 6" />,
+    shield: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
+    home: <><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1z" /></>,
+    journey: <><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4m8-4v4M4 10h16m3 2h-3m0 0 2-2m-2 2 2 2" /></>,
+    profile: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+    menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
+  };
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      {paths[name] ?? paths.cross}
+    </svg>
+  );
+}
+
+function DemoTag() {
+  return <span className="demo-tag"><span className="demo-dot" /> Demo data</span>;
+}
+
+function Button({
+  children, onClick, variant = "primary", type = "button", disabled = false,
+}: {
+  children: React.ReactNode; onClick?: () => void; variant?: "primary" | "secondary" | "text" | "danger"; type?: "button" | "submit"; disabled?: boolean;
+}) {
+  return <button className={`button button-${variant}`} type={type} onClick={onClick} disabled={disabled}>{children}</button>;
+}
+
+function Field({ label, placeholder, type = "text", required = false, defaultValue, autoComplete, minLength, name, disabled = false }: {
+  label: string; placeholder?: string; type?: string; required?: boolean; defaultValue?: string; autoComplete?: string; minLength?: number; name?: string; disabled?: boolean;
+}) {
+  return <label className="field"><span>{label}{required && <span className="required"> *</span>}</span><input type={type} placeholder={placeholder} required={required} disabled={disabled} pattern={required && type === "text" ? ".*\\S.*" : undefined} title={required && type === "text" ? "Enter at least one non-space character." : undefined} defaultValue={defaultValue} autoComplete={autoComplete} minLength={minLength} name={name} /></label>;
+}
+
+function StatusNote({ status, success, error }: { status: FormStatus; success: string; error?: string }) {
+  if (status === "loading") return <p className="status status-loading" role="status">Please wait…</p>;
+  if (status === "success") return <p className="status status-success" role="status">{success}</p>;
+  if (status === "error") return <p className="status status-error" role="alert">{error ?? "Something went wrong. Please try again."}</p>;
+  return null;
+}
+
+export default function TravelerApp() {
+  const api = useMemo(() => createApiClient({
+    getAccessToken: () => localStorage.getItem("vitalsgo.accessToken") ?? undefined,
+  }), []);
+  const [demoDates, setDemoDates] = useState<DemoDates | null>(null);
+  const [screen, setScreen] = useState<Screen>("welcome");
+  const [tab, setTab] = useState<Tab>("Home");
+  const [history, setHistory] = useState<Screen[]>([]);
+  const [status, setStatus] = useState<FormStatus>("idle");
+  const [careSearch, setCareSearch] = useState("");
+  const [staySearch, setStaySearch] = useState("");
+  const [nearbySearch, setNearbySearch] = useState<NearbySearch>({
+    status: "idle",
+    hospitals: [],
+    doctors: [],
+    message: "",
+  });
+  const nearbyCache = useRef<{
+    key: string;
+    expiresAt: number;
+    result: NearbyProvidersResponse;
+  } | null>(null);
+  const [selectedHospital, setSelectedHospital] = useState(hospitals[0]);
+  const [selectedDoctor, setSelectedDoctor] = useState(doctors[0]);
+  const [selectedDocument, setSelectedDocument] = useState(documents[0]);
+  const [selectedStay, setSelectedStay] = useState(properties[0]);
+  const [selectedSlot, setSelectedSlot] = useState("10:30 AM");
+  const [journeyView, setJourneyView] = useState<"upcoming" | "past">("upcoming");
+  const [signedIn, setSignedIn] = useState(false);
+  const [demoProfileName, setDemoProfileName] = useState("Traveler");
+  const [demoProfileEmail, setDemoProfileEmail] = useState("");
+  const [profileData, setProfileData] = useState<Profile | null>(null);
+  const [accountError, setAccountError] = useState("");
+  const [supportTicketId, setSupportTicketId] = useState("");
+  const [savedHospitals, setSavedHospitals] = useState<Set<string>>(() => new Set());
+  const [authMode, setAuthMode] = useState<"signin" | "register">("signin");
+  const [consentActive, setConsentActive] = useState(false);
+  const [demoConsent, setDemoConsent] = useState<DemoConsent>({ documentId: "", recipient: "", purpose: "", duration: "" });
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [visitReason, setVisitReason] = useState("");
+  const [visitNotes, setVisitNotes] = useState("");
+  const [largeText, setLargeText] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [highContrast, setHighContrast] = useState(false);
+  const consentActiveForDocument = consentActive && demoConsent.documentId === selectedDocument.id;
+
+  useEffect(() => {
+    setDemoDates(getDemoDates());
+    const token = localStorage.getItem("vitalsgo.accessToken");
+    if (!token) return;
+    void api.me.get().then(profile => {
+      setProfileData(profile);
+      setDemoProfileName(profile.profile?.fullName ?? "Traveler");
+      setDemoProfileEmail(profile.email ?? "");
+      setSignedIn(true);
+      setScreen("home");
+    }).catch((error: unknown) => {
+      localStorage.removeItem("vitalsgo.accessToken");
+      setAccountError(error instanceof ApiClientError ? error.message : "Your session could not be restored. Please sign in again.");
+      setAuthMode("signin");
+      setScreen("auth");
+    });
+  }, [api]);
+
+  const go = (next: Screen) => {
+    setStatus("idle");
+    const primary = ["home", "explore", "journey", "locker", "profile"].includes(next);
+    setHistory(items => primary ? [] : next !== screen ? [...items, screen] : items);
+    if (next === "home" || next === "explore" || next === "journey" || next === "locker" || next === "profile") {
+      const matchingTab: Record<string, Tab> = { home: "Home", explore: "Explore", journey: "My Journey", locker: "Medical Locker", profile: "Profile" };
+      setTab(matchingTab[next]);
+    }
+    setScreen(next);
+  };
+  const openSecondary = (next: Screen) => {
+    setStatus("idle");
+    go(next);
+  };
+  const submit = (event: React.FormEvent<HTMLFormElement>, destination?: Screen) => {
+    event.preventDefault();
+    setStatus("loading");
+    window.setTimeout(() => {
+      setStatus("success");
+      if (destination) window.setTimeout(() => {
+        if (destination === "home") setSignedIn(true);
+        if (destination === "share-revoked") {
+          setConsentActive(true);
+          setConfirmRevoke(false);
+        }
+        go(destination);
+      }, 650);
+    }, 500);
+  };
+  const authenticate = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setStatus("loading");
+    setAccountError("");
+    const values = new FormData(event.currentTarget);
+    const email = String(values.get("authEmail") ?? "").trim();
+    const password = String(values.get("authPassword") ?? "");
+    try {
+      const session = authMode === "register"
+        ? await api.auth.register<{
+          accessToken: string;
+          user: { email: string | null; profile: { fullName: string } | null };
+        }>({
+          fullName: String(values.get("authName") ?? "").trim(),
+          email,
+          password,
+        })
+        : await api.auth.login<{
+          accessToken: string;
+          user: { email: string | null; profile: { fullName: string } | null };
+        }>({ email, password });
+      localStorage.setItem("vitalsgo.accessToken", session.accessToken);
+      setDemoProfileName(session.user.profile?.fullName ?? "Traveler");
+      setDemoProfileEmail(session.user.email ?? email);
+      setProfileData(await api.me.get());
+      setSignedIn(true);
+      setStatus("success");
+      go(authMode === "register" ? "profile-setup" : "home");
+    } catch (error) {
+      setStatus("error");
+      setAccountError(error instanceof ApiClientError
+        ? error.message
+        : "VitalsGo could not be reached. Check the API is running and try again.");
+    }
+  };
+  const completeProfile = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setStatus("loading");
+    setAccountError("");
+    const values = new FormData(event.currentTarget);
+    const name = String(values.get("profileName") ?? "").trim();
+    const dateOfBirth = String(values.get("dateOfBirth") ?? "");
+    const emergencyContactName = String(values.get("emergencyContactName") ?? "").trim();
+    const emergencyContactPhone = String(values.get("emergencyContactPhone") ?? "").trim();
+    const language = ({
+      English: "en",
+      "हिन्दी": "hi",
+      "ಕನ್ನಡ": "kn",
+      "தமிழ்": "ta",
+    } as const)[String(values.get("language") ?? "English") as "English" | "हिन्दी" | "ಕನ್ನಡ" | "தமிழ்"];
+    try {
+      const profile = await api.me.update({
+        fullName: name,
+        ...(dateOfBirth ? { dateOfBirth } : {}),
+        language,
+        ...(emergencyContactName ? { emergencyContactName } : {}),
+        ...(emergencyContactPhone ? { emergencyContactPhone } : {}),
+      });
+      setProfileData(profile);
+      setDemoProfileName(profile.profile?.fullName ?? name);
+      setStatus("success");
+      go("home");
+    } catch (error) {
+      setStatus("error");
+      setAccountError(error instanceof ApiClientError
+        ? error.message
+        : "Your profile could not be saved. Check your connection and try again.");
+    }
+  };
+  const saveSettings = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setStatus("loading");
+    setAccountError("");
+    const values = new FormData(event.currentTarget);
+    const name = String(values.get("fullName") ?? "").trim();
+    const languageLabel = String(values.get("language") ?? "English");
+    const languageCodes: Record<string, string> = {
+      English: "en",
+      "हिन्दी": "hi",
+      "ಕನ್ನಡ": "kn",
+      "தமிழ்": "ta",
+    };
+    try {
+      const updatedProfile = await api.me.update({
+        fullName: name,
+        language: languageCodes[languageLabel] ?? "en",
+        emergencyContactName: String(values.get("emergencyContactName") ?? "").trim() || null,
+        emergencyContactPhone: String(values.get("emergencyContactPhone") ?? "").trim() || null,
+        accessibilityPreferences: { largeText, reduceMotion, highContrast },
+      });
+      setProfileData(updatedProfile);
+      setDemoProfileName(updatedProfile.profile?.fullName ?? name);
+      setStatus("success");
+    } catch (error) {
+      setStatus("error");
+      setAccountError(error instanceof ApiClientError ? error.message : "Your profile could not be saved.");
+    }
+  };
+  const createSupportTicket = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setStatus("loading");
+    setAccountError("");
+    const values = new FormData(event.currentTarget);
+    try {
+      const ticket = await api.supportTickets.create<{ id: string }>({
+        subject: String(values.get("topic") ?? "Support request"),
+        message: String(values.get("message") ?? "").trim(),
+      });
+      setSupportTicketId(ticket.id);
+      setStatus("success");
+      go("ticket-detail");
+    } catch (error) {
+      setStatus("error");
+      setAccountError(error instanceof ApiClientError
+        ? error.message
+        : "Your support request could not be sent. Check your connection and try again.");
+    }
+  };
+  const signOut = async () => {
+    setStatus("loading");
+    try {
+      await api.auth.logout();
+    } catch (error) {
+      if (!(error instanceof ApiClientError && error.statusCode === 401)) {
+        setAccountError("Could not confirm sign-out with the server. Please try again.");
+        setStatus("error");
+        return;
+      }
+    }
+    localStorage.removeItem("vitalsgo.accessToken");
+    setSignedIn(false);
+    setDemoProfileName("Traveler");
+    setDemoProfileEmail("");
+    go("welcome");
+  };
+  const findNearbyCare = () => {
+    if (!navigator.geolocation) {
+      setNearbySearch({
+        status: "error",
+        hospitals: [],
+        doctors: [],
+        message: "Location access is not available in this browser.",
+      });
+      return;
+    }
+
+    setNearbySearch({ status: "loading", hospitals: [], doctors: [], message: "" });
+    navigator.geolocation.getCurrentPosition(async position => {
+      try {
+        const latitude = position.coords.latitude;
+        const longitude = position.coords.longitude;
+        const cacheKey = `${latitude.toFixed(3)},${longitude.toFixed(3)}`;
+        const cached = nearbyCache.current;
+        if (cached?.key === cacheKey && cached.expiresAt > Date.now()) {
+          setNearbySearch({
+            status: "success",
+            ...cached.result,
+            message: cached.result.warnings.join(" "),
+          });
+          return;
+        }
+        const query = new URLSearchParams({
+          latitude: String(latitude),
+          longitude: String(longitude),
+        });
+        const response = await fetch(`/api/nearby-providers?${query}`);
+        const result = await response.json() as NearbyProvidersResponse | { message?: string };
+        if (!response.ok) {
+          throw new Error("message" in result && result.message
+            ? result.message
+            : "Nearby provider search failed. Please try again.");
+        }
+        if (!("hospitals" in result) || !Array.isArray(result.hospitals) || !Array.isArray(result.doctors)) {
+          throw new Error("Nearby provider search returned an invalid response. Please try again.");
+        }
+        nearbyCache.current = { key: cacheKey, expiresAt: Date.now() + 5 * 60_000, result };
+        setNearbySearch({
+          status: "success",
+          hospitals: result.hospitals,
+          doctors: result.doctors,
+          message: result.warnings.join(" "),
+        });
+      } catch (error) {
+        setNearbySearch({
+          status: "error",
+          hospitals: [],
+          doctors: [],
+          message: error instanceof Error ? error.message : "Nearby provider search failed. Please try again.",
+        });
+      }
+    }, error => {
+      const message = error.code === error.PERMISSION_DENIED
+        ? "Location permission was denied. Allow location access in your browser and try again."
+        : error.code === error.TIMEOUT
+          ? "Your location could not be determined in time. Please try again."
+          : "Your location could not be determined. Please check your device settings.";
+      setNearbySearch({ status: "error", hospitals: [], doctors: [], message });
+    }, { enableHighAccuracy: false, maximumAge: 300_000, timeout: 12_000 });
+  };
+  const startApp = () => { setAuthMode("register"); go("auth"); };
+  const back = () => {
+    const target = history.at(-1);
+    if (!target) return go(signedIn ? "home" : "welcome");
+    setHistory(items => items.slice(0, -1));
+    setStatus("idle");
+    setScreen(target);
+  };
+
+  const topbar = (
+    <header className="topbar">
+      <button className="brand" onClick={() => go(signedIn ? "home" : "welcome")} aria-label="VitalsGo home">
+        <span className="brand-mark"><Icon name="cross" size={22} /></span>
+        <span>vitals<span className="brand-go">go</span></span>
+      </button>
+      {signedIn && <div className="topbar-right"><button className="icon-button" aria-label="Notifications" onClick={() => openSecondary("notifications")}><Icon name="bell" /></button><button className="avatar" onClick={() => go("profile")} aria-label="Open profile">{demoProfileName.trim().charAt(0).toUpperCase()}</button></div>}
+      {!signedIn && <span className="topbar-caption">Care, wherever life takes you</span>}
+    </header>
+  );
+
+  const navigation = (
+    <nav className="bottom-nav" aria-label="Main navigation">
+      {tabs.map(item => <button key={item.name} className={`nav-item ${tab === item.name ? "active" : ""}`} onClick={() => go(({ Home: "home", Explore: "explore", "My Journey": "journey", "Medical Locker": "locker", Profile: "profile" } as const)[item.name])} aria-label={item.name} title={item.name} aria-current={tab === item.name ? "page" : undefined}>
+        <Icon name={item.icon} size={22} />
+      </button>)}
+    </nav>
+  );
+
+  const pageHeader = (title: string, subtitle?: string, showDemo = true) => <div className="page-heading"><div><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{showDemo && <DemoTag />}</div>;
+  const clearSearch = (updateSearch: (value: string) => void) => {
+    updateSearch("");
+    setStatus("idle");
+  };
+  const searchBox = (placeholder: string, value: string, onChange: (value: string) => void) => <label className="search-box"><Icon name="search" /><input value={value} onChange={e => { setStatus("idle"); onChange(e.target.value); }} placeholder={placeholder} aria-label={placeholder} /><button type="button" aria-label="Clear search" onClick={() => clearSearch(onChange)}>×</button></label>;
+
+  const hospitalCard = (hospital: typeof hospitals[number]) => {
+    const isSaved = savedHospitals.has(hospital.id);
+    return <article key={hospital.id} className="provider-card">
+      <div className={`provider-art ${hospital.image}`}><span className="art-cross"><Icon name="cross" size={26} /></span><button className={`save-button ${isSaved ? "saved" : ""}`} aria-label={isSaved ? "Remove saved hospital" : "Save hospital"} aria-pressed={isSaved} onClick={() => setSavedHospitals(previous => {
+        const next = new Set(previous);
+        if (next.has(hospital.id)) next.delete(hospital.id);
+        else next.add(hospital.id);
+        return next;
+      })}>{isSaved ? "♥" : "♡"}</button></div>
+      <div className="provider-content"><div className="card-title-row"><h3>{hospital.name}</h3><span className="rating">★ {hospital.rating}</span></div><p>{hospital.specialty} <span className="separator">·</span> {hospital.location}</p><div className="tag-row"><span>Demo listing · not provider verified</span><span>{hospital.reviews} sample reviews</span></div><Button variant="secondary" onClick={() => { setSelectedHospital(hospital); go("hospital-details"); }}>View hospital <Icon name="arrow" size={17} /></Button></div>
+    </article>;
+  };
+  const doctorCard = (doctor: typeof doctors[number]) => <article key={doctor.id} className="provider-card">
+    <div className="provider-art doctor-art"><span className="doctor-avatar search-doctor-avatar">{doctor.name.split(" ").at(-1)?.[0]}</span><span className="demo-tag">Demo profile</span></div>
+    <div className="provider-content"><div className="card-title-row"><h3>{doctor.name}</h3><span className="rating">★ {doctor.rating}</span></div><p>{doctor.specialty} <span className="separator">·</span> {doctor.experience}</p><div className="tag-row"><span>Synthetic doctor profile</span></div><Button variant="secondary" onClick={() => { setSelectedDoctor(doctor); go("doctor-profile"); }}>View doctor <Icon name="arrow" size={17} /></Button></div>
+  </article>;
+
+  const matchingHospitals = hospitals.filter(h => `${h.name} ${h.specialty}`.toLowerCase().includes(careSearch.toLowerCase()));
+  const matchingDoctors = careSearch.trim() ? doctors.filter(d => `${d.name} ${d.specialty}`.toLowerCase().includes(careSearch.toLowerCase())) : [];
+  const matchingStays = properties.filter(p => `${p.name} ${p.location}`.toLowerCase().includes(staySearch.toLowerCase()));
+
+  let content: React.ReactNode;
+  switch (screen) {
+    case "welcome":
+      content = <main className="welcome-shell"><div className="welcome-copy"><span className="eyebrow">CARE MADE PERSONAL</span><h1>Feel at home<br />in your health journey.</h1><p>Thoughtful healthcare travel, with the details that matter all in one place.</p><div className="welcome-bullets"><span><Icon name="check" size={17} /> Find care that feels right</span><span><Icon name="check" size={17} /> Keep your health close</span><span><Icon name="check" size={17} /> Plan your stay with ease</span></div><Button onClick={() => go("onboarding")}>Get started <Icon name="arrow" size={18} /></Button><p className="signin-prompt">Already have an account? <button className="inline-link" onClick={() => { setAuthMode("signin"); go("auth"); }}>Sign in</button></p></div><div className="welcome-visual"><div className="sun-shape" /><div className="welcome-card"><div className="welcome-card-top"><span className="welcome-card-icon"><Icon name="heart" size={23} /></span><span className="mini-pill">YOUR CARE, CONNECTED</span></div><h2>A little more ease,<br />at every step.</h2><div className="journey-line"><span>Discover</span><i /><span>Prepare</span><i /><span>Feel better</span></div></div><div className="float-pill"><span>✦</span> Made for your journey</div></div><p className="disclaimer">{DEMO_NOTICE}</p></main>;
+      break;
+    case "onboarding":
+      content = <main className="center-page"><div className="onboarding-illustration"><div className="round-icon"><Icon name="heart" size={30} /></div><span className="orbit orbit-one">✦</span><span className="orbit orbit-two">+</span></div><span className="eyebrow">A CALMER WAY TO GET CARE</span><h1>Everything you need,<br />in one thoughtful place.</h1><p>Create an account to find nearby providers and manage your care journey.</p><div className="onboarding-dots"><b /><i /><i /></div><div className="center-actions"><Button onClick={() => { setAuthMode("register"); go("auth"); }}>Create an account <Icon name="arrow" size={18} /></Button><Button variant="text" onClick={() => { setAuthMode("signin"); go("auth"); }}>Sign in</Button></div></main>;
+      break;
+    case "auth":
+      content = <main className="auth-layout"><div className="auth-aside"><span className="eyebrow">WELCOME TO VITALSGO</span><h1>Care starts with<br />feeling supported.</h1><p>Your next step, made simpler.</p><span className="auth-heart"><Icon name="cross" size={44} /></span></div>      <form className="form-card" onSubmit={authenticate}><span className="eyebrow">YOUR ACCOUNT</span><h2>{authMode === "register" ? "Create your account" : "Sign in to VitalsGo"}</h2><p className="muted">Your account is securely managed by VitalsGo.</p>{authMode === "register" && <Field label="Full name" name="authName" placeholder="Your name" required autoComplete="name" />}<Field label="Email address" name="authEmail" type="email" placeholder="you@example.com" required autoComplete="email" /><Field label="Password" name="authPassword" type="password" placeholder="At least 12 characters" required minLength={12} autoComplete={authMode === "register" ? "new-password" : "current-password"} /><label className="checkbox-line"><input type="checkbox" required /> I agree to the <button type="button" className="inline-link" onClick={() => go("privacy")}>privacy notice</button></label><StatusNote status={status} success="Account ready." error={accountError || "Sign-in failed. Check your details and try again."} /><Button type="submit" disabled={status === "loading"}>{status === "loading" ? "Please wait…" : authMode === "register" ? "Create account" : "Sign in"}</Button><button type="button" className="inline-link center-link" onClick={() => { setAuthMode(authMode === "signin" ? "register" : "signin"); setStatus("idle"); setAccountError(""); }}>{authMode === "signin" ? "Create an account" : "Already have an account? Sign in"}</button>{authMode === "signin" && <button type="button" className="inline-link center-link" onClick={() => setStatus("error")}>Forgot password?</button>}<p className="fine-print">Passwords are stored as hashes by the VitalsGo API. Use at least 12 characters.</p></form></main>;
+      break;
+    case "profile-setup":
+      content = <main className="main-content narrow">{pageHeader("Complete your profile", "Save the details needed to personalise your care journey.")}<form className="stack-form" onSubmit={completeProfile}><Field label="Full name" name="profileName" placeholder="Your name" defaultValue={demoProfileName} required autoComplete="name" /><Field label="Date of birth" name="dateOfBirth" type="date" /><label className="field"><span>Preferred language</span><select name="language" defaultValue="English"><option>English</option><option>हिन्दी</option><option>ಕನ್ನಡ</option><option>தமிழ்</option></select></label><StatusNote status={status} success="Your profile has been saved." error={accountError || "Your profile could not be saved."} /><Button type="submit" disabled={status === "loading"}>{status === "loading" ? "Saving…" : "Save profile and continue"}</Button></form></main>;
+      break;
+    case "home":
+      content = <main className="main-content"><section className="hero-home"><div><span className="eyebrow">{demoDates?.today ?? "YOUR CARE JOURNEY"}</span><h1>A little care goes<br className="mobile-break" /> a long way, {demoProfileName.trim().split(/\s+/)[0] || "there"}.</h1><p>Let's make your next health step feel simpler.</p><Button onClick={() => go("explore")}>Find care <Icon name="arrow" size={18} /></Button></div><div className="hero-art" aria-hidden="true"><div className="hero-sun" /><div className="hero-plant">✳</div><div className="hero-heart"><Icon name="cross" size={38} /></div><span className="art-spark">✦</span></div></section><div className="notice-strip"><span className="notice-icon"><Icon name="shield" size={18} /></span><span>{DEMO_NOTICE}</span></div><div className="section-heading"><div><span className="eyebrow">YOUR NEXT STEPS</span><h2>Here for your journey</h2></div><button className="inline-link" onClick={() => go("journey")}>View all <Icon name="arrow" size={15} /></button></div><div className="action-grid"><button className="action-card teal-card" onClick={() => go("explore")}><span className="action-icon"><Icon name="search" /></span><span><b>Find a hospital</b><small>Explore care near you</small></span><Icon name="arrow" size={17} /></button><button className="action-card peach-card" onClick={() => go("locker")}><span className="action-icon"><Icon name="file" /></span><span><b>Your medical locker</b><small>Keep records together</small></span><Icon name="arrow" size={17} /></button><button className="action-card lilac-card" onClick={() => go("trip")}><span className="action-icon"><Icon name="pin" /></span><span><b>Plan your trip</b><small>Stay close to your care</small></span><Icon name="arrow" size={17} /></button></div><section className="upcoming-card"><div className="section-heading compact"><div><span className="eyebrow">A LITTLE REMINDER</span><h2>Your care, at your pace</h2></div><span className="reminder-icon">☼</span></div><p>Good care is a journey. Keep what you need close, and take the next step when you’re ready.</p><Button variant="text" onClick={() => go("help")}>How VitalsGo works <Icon name="arrow" size={16} /></Button></section></main>;
+      break;
+    case "explore":
+    case "hospital-results":
+      content = <main className="main-content">
+        {pageHeader(screen === "explore" ? "Find care near you" : "Care near you", "Search India-based hospital and doctor listings from DoctorsAPI.", false)}
+        <section className="nearby-search">
+          <div>
+            <h2>Nearby providers in India</h2>
+            <p>Search DoctorsAPI listings within 7.5 km. Your location is shared only after you choose to search.</p>
+          </div>
+          <Button onClick={findNearbyCare} disabled={nearbySearch.status === "loading"}>
+            {nearbySearch.status === "loading" ? "Finding nearby care…" : "Use my location"}
+          </Button>
+          <div className="search-panel">{searchBox("Filter providers by name or specialty", careSearch, setCareSearch)}</div>
+          {nearbySearch.status === "error" && <p className="status status-error" role="alert">{nearbySearch.message}</p>}
+          {nearbySearch.status === "loading" && <p className="status status-loading" role="status">Looking for India-based providers within 7.5 km…</p>}
+          {nearbySearch.status === "success" && (
+            <div className="nearby-results" aria-live="polite">
+              {nearbySearch.message && <p className="status status-warning" role="status">{nearbySearch.message}</p>}
+              <p className="nearby-results-heading">
+                {nearbySearch.hospitals.length + nearbySearch.doctors.length === 0
+                  ? "No India-based DoctorsAPI listings were found within 7.5 km of your location."
+                  : `${nearbySearch.hospitals.length} healthcare organizations and ${nearbySearch.doctors.length} doctors in India found within 7.5 km.`}
+              </p>
+              {[...nearbySearch.hospitals, ...nearbySearch.doctors]
+                .filter(provider => `${provider.name} ${provider.city} ${provider.state} ${provider.specialties.join(" ")}`.toLowerCase().includes(careSearch.toLowerCase()))
+                .map(provider => (
+                  <article className="nearby-provider" key={`${provider.type}-${provider.id}`}>
+                    <div className="nearby-provider-heading">
+                      <h3>{provider.name}</h3>
+                      <span>{provider.distanceKm} km</span>
+                    </div>
+                    <p>{provider.type === "hospital" ? "Healthcare organization" : "Doctor"}{provider.credentials ? ` · ${provider.credentials}` : ""}</p>
+                    <p>{[provider.address, provider.city, provider.state].filter(Boolean).join(", ") || "Address not provided"}</p>
+                    {provider.specialties.length > 0 && <p>Specialties: {provider.specialties.join(", ")}</p>}
+                    {provider.phone && <p>Phone: {provider.phone}</p>}
+                    {provider.fax && <p>Fax: {provider.fax}</p>}
+                    {provider.npi && <p>NPI: {provider.npi}</p>}
+                    <small>India listing provided by DoctorsAPI · not independently verified by VitalsGo</small>
+                  </article>
+                ))}
+              {[...nearbySearch.hospitals, ...nearbySearch.doctors].length > 0 &&
+                [...nearbySearch.hospitals, ...nearbySearch.doctors].filter(provider => `${provider.name} ${provider.city} ${provider.state} ${provider.specialties.join(" ")}`.toLowerCase().includes(careSearch.toLowerCase())).length === 0 &&
+                <p>No listings match that filter.</p>}
+            </div>
+          )}
+        </section>
+        <div className="results-header"><span>Listings are shown only after a location search.</span><button className="inline-link" onClick={() => go("stay-search")}>Need a place to stay? <Icon name="arrow" size={15} /></button></div>
+        {nearbySearch.status !== "success" && <p className="fine-print">No sample providers are substituted. Listings depend on DoctorsAPI coverage in your area.</p>}
+      </main>;
+      break;
+    case "hospital-details":
+      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("explore")}><Icon name="back" size={16} /> Back to search</button><div className={`detail-art provider-art ${selectedHospital.image}`}><span className="art-cross"><Icon name="cross" size={42} /></span><DemoTag /></div><div className="detail-title-row"><div><span className="eyebrow">SYNTHETIC PROVIDER PROFILE</span><h1>{selectedHospital.name}</h1><p>{selectedHospital.specialty} <span className="separator">·</span> {selectedHospital.location}</p></div><span className="rating large">★ {selectedHospital.rating}</span></div><p className="body-copy">{selectedHospital.description}</p><div className="info-card"><h3>Care available in this demo</h3><div className="tag-row">{selectedHospital.services.map(s => <span key={s}>{s}</span>)}</div><p className="fine-print">Services and availability shown here are synthetic and not confirmed by a provider.</p></div><div className="section-heading"><h2>Meet the care team</h2><button className="inline-link" onClick={() => go("doctor-profile")}>View all</button></div><div className="doctor-list">{doctors.slice(0, 2).map(doctor => <button key={doctor.id} className="doctor-row" onClick={() => { setSelectedDoctor(doctor); go("doctor-profile"); }}><span className="doctor-avatar">{doctor.name.split(" ").at(-1)?.[0]}</span><span><b>{doctor.name}</b><small>{doctor.specialty} · ★ {doctor.rating}</small></span><Icon name="arrow" size={17} /></button>)}</div><Button onClick={() => go("doctor-profile")}>Explore doctors <Icon name="arrow" size={18} /></Button></main>;
+      break;
+    case "doctor-profile":
+      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("hospital-details")}><Icon name="back" size={16} /> Back to hospital</button><div className="doctor-profile"><span className="doctor-avatar large-avatar">{selectedDoctor.name.split(" ").at(-1)?.[0]}</span><span className="eyebrow">SYNTHETIC DOCTOR PROFILE</span><h1>{selectedDoctor.name}</h1><p>{selectedDoctor.specialty} <span className="separator">·</span> {selectedDoctor.experience}</p><span className="rating">★ {selectedDoctor.rating} sample rating</span></div><div className="info-card"><h3>A thoughtful approach to care</h3><p className="body-copy">This sample profile represents a clinician listing for preview only. Please verify credentials, services and availability with a participating provider.</p></div><h2>Choose a visit</h2><div className="visit-options"><button className="visit-option selected" aria-pressed="true">In-person consultation <small>At {selectedHospital.name}</small></button><button className="visit-option" disabled>Video consultation <small>Not available in this demo</small></button></div><Button onClick={() => go("slots")}>Choose a time <Icon name="arrow" size={18} /></Button></main>;
+      break;
+    case "slots":
+      content = <main className="main-content narrow">{pageHeader("Choose a time", "Select a sample appointment time.")}<div className="info-card soft-card"><Icon name="calendar" /><span><b>{demoDates?.appointmentLong ?? "Sample appointment date"}</b><small>Dates and availability are simulated</small></span><button className="inline-link" onClick={() => setStatus("error")}>Change</button></div><div className="slot-grid">{["09:00 AM", "10:30 AM", "11:45 AM", "02:00 PM", "03:30 PM", "04:15 PM"].map(slot => <button key={slot} className={`slot ${selectedSlot === slot ? "selected" : ""}`} aria-pressed={selectedSlot === slot} onClick={() => setSelectedSlot(slot)}>{slot}</button>)}</div><div className="notice-strip"><Icon name="shield" size={18} /> Sample slots are not live, held or guaranteed.</div><StatusNote status={status} success="" error="Date changes are unavailable in this synthetic preview." /><Button onClick={() => go("appointment-details")}>Continue <Icon name="arrow" size={18} /></Button></main>;
+      break;
+    case "appointment-details":
+      content = <main className="main-content narrow">{pageHeader("Appointment details", "Tell the care team what you would like help with.")}<div className="info-card soft-card"><Icon name="calendar" /><span><b>{selectedDoctor.name}</b><small>{selectedHospital.name} · {demoDates?.appointmentLong ?? "Sample appointment date"} · {selectedSlot}</small></span></div><form className="stack-form" onSubmit={event => { event.preventDefault(); const values = new FormData(event.currentTarget); setVisitReason(String(values.get("visitReason") ?? "").trim()); setVisitNotes(String(values.get("visitNotes") ?? "")); go("booking-review"); }}><label className="field"><span>Reason for visit</span><textarea name="visitReason" required onChange={event => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? "" : "Enter at least one non-space character.")} maxLength={500} defaultValue={visitReason} placeholder="Briefly describe the reason for your visit" rows={4} /></label><label className="field"><span>Additional notes <small>(optional)</small></span><textarea name="visitNotes" maxLength={1000} defaultValue={visitNotes} placeholder="Anything else the provider should know?" rows={3} /></label><p className="fine-print">Avoid entering sensitive medical details in this demo. Your notes are not sent or stored.</p><Button type="submit">Review details <Icon name="arrow" size={18} /></Button></form></main>;
+      break;
+    case "booking-review":
+      content = <main className="main-content narrow">{pageHeader("Review your visit", "Please check the details before continuing.")}<div className="summary-card"><div className="summary-icon"><Icon name="calendar" /></div><div><span className="eyebrow">SAMPLE APPOINTMENT</span><h2>{selectedDoctor.name}</h2><p>{selectedDoctor.specialty}</p><div className="summary-line">{demoDates?.appointmentLong ?? "Sample appointment date"} <span>·</span> {selectedSlot}</div><div className="summary-line">{selectedHospital.name}</div><div className="summary-line">Reason: {visitReason}</div>{visitNotes.trim() && <div className="summary-line">Additional notes: {visitNotes}</div>}</div></div><form onSubmit={e => submit(e, "booking-confirmation")} className="stack-form"><label className="checkbox-line"><input type="checkbox" required /> I understand this is a simulated appointment request.</label><StatusNote status={status} success="Your sample request is being prepared." /><Button type="submit" disabled={status === "loading"}>{status === "loading" ? "Submitting…" : "Confirm demo request"}</Button></form><p className="fine-print">No live slot is checked or reserved. No appointment is made.</p></main>;
+      break;
+    case "booking-confirmation":
+      content = <main className="center-page success-page"><div className="success-icon"><Icon name="check" size={36} /></div><span className="eyebrow">DEMO FLOW COMPLETE</span><h1>All set for your<br />sample visit.</h1><p>This is a simulated confirmation, not a real appointment.</p><div className="reference-card"><span>DEMO REFERENCE</span><b>VG-DEMO-1842</b><small>{selectedDoctor.name} · {selectedSlot}</small></div><Button onClick={() => go("journey")}>View My Journey <Icon name="arrow" size={18} /></Button><Button variant="text" onClick={() => go("home")}>Back to home</Button></main>;
+      break;
+    case "journey":
+      content = <main className="main-content">{pageHeader("My Journey", "Your plans and next steps, together.")}<div className="journey-tabs"><button className={journeyView === "upcoming" ? "active" : ""} aria-pressed={journeyView === "upcoming"} onClick={() => { setJourneyView("upcoming"); setStatus("idle"); }}>Upcoming <span>1</span></button><button className={journeyView === "past" ? "active" : ""} aria-pressed={journeyView === "past"} onClick={() => { setJourneyView("past"); setStatus("idle"); }}>Past</button><button onClick={() => go("trip")}>Trip overview</button></div>{journeyView === "upcoming" ? <><article className="journey-appointment"><div className="appointment-date"><b>{demoDates?.appointmentDay ?? "—"}</b><span>{demoDates?.appointmentMonth ?? "—"}</span></div><div className="appointment-main"><span className="eyebrow">SAMPLE APPOINTMENT</span><h2>{selectedDoctor.name}</h2><p>{selectedDoctor.specialty} · {selectedHospital.name}</p><div className="appointment-time"><Icon name="calendar" size={15} /> {demoDates?.appointmentShort ?? "Sample date"} <span>·</span> {selectedSlot}</div><div className="tag-row"><span>Simulated request</span></div><div className="appointment-actions"><Button variant="secondary" onClick={() => go("appointment-detail")}>View details</Button><Button variant="text" onClick={() => setStatus("error")}>Cancel request</Button></div></div></article><StatusNote status={status} success="" error="This demo request cannot be cancelled because it was never sent to a provider." /></> : <div className="empty-state"><span className="empty-icon"><Icon name="calendar" size={24} /></span><h3>No past visits yet</h3><p>Your completed appointments will appear here.</p></div>}<div className="section-heading"><h2>Planning around your care</h2></div><button className="wide-row" onClick={() => go("trip")}><span className="row-icon peach"><Icon name="pin" /></span><span><b>Your trip overview</b><small>Keep travel details together</small></span><Icon name="arrow" size={17} /></button><button className="wide-row" onClick={() => go("stay-search")}><span className="row-icon lilac"><Icon name="home" /></span><span><b>Find a place to stay</b><small>Explore synthetic stays nearby</small></span><Icon name="arrow" size={17} /></button></main>;
+      break;
+    case "appointment-detail":
+      content = <main className="main-content narrow">{pageHeader("Appointment details", "A sample booking request for preview only.")}<div className="info-card"><span className="eyebrow">SIMULATED REQUEST</span><h2>{selectedDoctor.name}</h2><p>{selectedDoctor.specialty} at {selectedHospital.name}</p><hr /><p><Icon name="calendar" size={16} /> {demoDates?.appointmentLong ?? "Sample appointment date"} · {selectedSlot}</p><p>Reference: VG-DEMO-1842</p><div className="notice-strip">This is not an actual confirmed visit. Contact a provider directly for real care.</div></div><Button variant="secondary" onClick={() => go("journey")}>Back to My Journey</Button></main>;
+      break;
+    case "locker":
+      content = <main className="main-content">{pageHeader("Medical Locker", "Your health documents, together and in your control.")}<div className="locker-banner"><span className="locker-shield"><Icon name="lock" size={24} /></span><div><b>Private by design</b><p>Only you can choose whether to share a record.</p></div><button className="inline-link" onClick={() => go("privacy")}>Learn more</button></div><div className="section-heading"><div><span className="eyebrow">YOUR DOCUMENTS</span><h2>Recent records <span className="count-badge">{documents.length}</span></h2></div><button className="upload-button" onClick={() => setStatus("error")}><Icon name="plus" size={17} /> Add document</button></div><div className="document-list">{documents.map(doc => <button className="document-row" key={doc.id} onClick={() => { setSelectedDocument(doc); go("document-detail"); }}><span className={`doc-icon ${doc.icon}`}><Icon name="file" /></span><span className="document-info"><b>{doc.name}</b><small>{doc.detail}</small></span><span className="document-more">•••</span></button>)}</div><StatusNote status={status} success="" error="Protected uploads are unavailable in this demo. No file was uploaded." /><p className="fine-print">These records are synthetic examples. No actual patient records are stored here.</p></main>;
+      break;
+    case "document-detail":
+      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("locker")}><Icon name="back" size={16} /> Medical Locker</button>{pageHeader(selectedDocument.name, selectedDocument.detail)}<div className="document-preview"><span className="doc-icon large-doc"><Icon name="file" size={31} /></span><b>{selectedDocument.name}</b><small>{selectedDocument.size} · Synthetic sample record</small><span className="preview-page"><Icon name="file" size={55} /><span>Sample document preview</span><small>No patient information</small></span></div><div className="section-heading"><h2>Access & sharing</h2></div><div className="info-card"><span className="row-icon teal"><Icon name="lock" /></span><div><b>{consentActiveForDocument ? "Sample consent active" : "Only you have access"}</b><p>{consentActiveForDocument ? "A simulated recipient permission is active only in this browser preview." : "No recipients have access to this sample record."}</p></div></div>{consentActiveForDocument && <Button variant="secondary" onClick={() => go("share-revoked")}>Manage sample access</Button>}<Button onClick={() => go("share")}>Share with a provider <Icon name="arrow" size={18} /></Button></main>;
+      break;
+    case "share":
+      content = <main className="main-content narrow">{pageHeader("Share a record", "Choose who can access this document.")}<div className="consent-callout"><Icon name="shield" /><div><b>Your permission matters</b><p>Grant access to a named recipient for a limited purpose. You can revoke access at any time.</p></div></div><form onSubmit={event => { const values = new FormData(event.currentTarget); setDemoConsent({ documentId: selectedDocument.id, recipient: String(values.get("recipient") ?? "").trim(), purpose: String(values.get("purpose") ?? ""), duration: String(values.get("duration") ?? "") }); submit(event, "share-revoked"); }} className="stack-form"><label className="field"><span>Recipient or care provider <span className="required">*</span></span><input name="recipient" type="text" placeholder="Enter provider name" required pattern=".*\\S.*" title="Enter at least one non-space character." maxLength={120} /></label><label className="field"><span>Purpose of access</span><select name="purpose" required defaultValue=""><option value="" disabled>Select a purpose</option><option>Appointment preparation</option><option>Care coordination</option><option>Second opinion</option></select></label><label className="field"><span>Access ends</span><select name="duration" defaultValue="7 days"><option>24 hours</option><option>7 days</option><option>30 days</option></select></label><label className="checkbox-line"><input type="checkbox" required /> I consent to share this record with the recipient above.</label><StatusNote status={status} success="Sample access recorded in this browser only. No document was shared." /><Button type="submit" disabled={status === "loading"}>{status === "loading" ? "Saving permission…" : "Grant demo access"}</Button></form><p className="fine-print">No record is actually shared. VitalsGo cannot delete copies already lawfully downloaded.</p></main>;
+      break;
+    case "share-revoked":
+      content = <main className="main-content narrow">{pageHeader("Manage sharing", "Your permission stays in your hands.")}<div className="consent-callout"><Icon name="shield" /><div><b>{consentActiveForDocument ? "Sample consent is active in this preview" : "Sample consent is revoked in this preview"}</b><p>No actual document has been shared. This status exists only in your browser session.</p></div></div><div className="info-card"><span className="eyebrow">SAMPLE RECIPIENT ACCESS</span><h2>{demoConsent.recipient} · {selectedDocument.name}</h2><p>Purpose: {demoConsent.purpose} · Duration: {demoConsent.duration}</p><p>Status: {consentActiveForDocument ? "Simulated access" : "Simulated revocation"}</p></div>{confirmRevoke ? <div className="revoke-confirm" role="alertdialog" aria-labelledby="revoke-title"><h3 id="revoke-title">Revoke sample access?</h3><p>This preview will change the sample status only. No real permission exists.</p><div><Button variant="danger" onClick={() => { setConsentActive(false); setConfirmRevoke(false); setStatus("success"); }}>Confirm demo revoke</Button><Button variant="secondary" onClick={() => setConfirmRevoke(false)}>Keep sample access</Button></div></div> : consentActiveForDocument ? <Button variant="danger" onClick={() => setConfirmRevoke(true)}>Revoke sample access</Button> : <Button variant="secondary" onClick={() => go("share")}>Grant another demo consent</Button>}<StatusNote status={status} success="Sample access marked revoked. No real consent changed." /><p className="fine-print">Revocation of real VitalsGo access would stop future access through VitalsGo, but cannot guarantee deletion of copies already lawfully downloaded by a recipient.</p><Button variant="text" onClick={() => go("document-detail")}>Return to document</Button></main>;
+      break;
+    case "trip":
+      content = <main className="main-content">{pageHeader("Trip overview", "A calm place for the details around your care.")}<div className="trip-card"><span className="eyebrow">YOUR SAMPLE TRIP</span><h2>Bengaluru care visit</h2><p><Icon name="calendar" size={16} /> {demoDates?.stayRange ?? "Sample stay dates"} · Dates are a demo</p><div className="trip-progress"><span className="done"><Icon name="check" size={14} /></span><i /><span className="current">2</span><i /><span>3</span></div><div className="trip-steps"><span>Plan care</span><span>Arrange your stay</span><span>Get ready</span></div></div><div className="section-heading"><h2>Your trip checklist</h2><span className="demo-tag">Sample</span></div><button className="checklist-row" onClick={() => go("appointment-detail")}><span className="checkmark"><Icon name="check" size={15} /></span><span><b>Care appointment</b><small>Sample request with {selectedDoctor.name}</small></span><Icon name="arrow" size={16} /></button><button className="checklist-row" onClick={() => go("stay-search")}><span className="checkmark empty-check" /><span><b>Choose a nearby stay</b><small>Compare synthetic properties</small></span><Icon name="arrow" size={16} /></button><button className="checklist-row" onClick={() => go("locker")}><span className="checkmark empty-check" /><span><b>Gather your records</b><small>Check your Medical Locker</small></span><Icon name="arrow" size={16} /></button><Button variant="secondary" onClick={() => go("stay-search")}>Explore accommodation <Icon name="arrow" size={18} /></Button><p className="fine-print">Trip information is sample content. No travel or accommodation is booked.</p></main>;
+      break;
+    case "stay-search":
+      content = <main className="main-content">
+        {pageHeader("A stay close to care", "Explore synthetic accommodation listings.")}
+        <div className="search-panel">
+          {searchBox("Search destination", staySearch, setStaySearch)}
+          <div className="filter-row">
+            <button className="filter-chip" onClick={() => setStatus("error")}><Icon name="calendar" size={15} /> {demoDates?.stayRangeShort ?? "Sample dates"}</button>
+            <button className="filter-chip" onClick={() => setStatus("error")}>2 guests <span>⌄</span></button>
+            <button className="filter-chip" onClick={() => setStatus("error")}>Any type <span>⌄</span></button>
+          </div>
+        </div>
+        <StatusNote status={status} success="" error="Date, guest and property filters are not connected in this demo. Try searching by property or destination." />
+        <div className="notice-strip"><Icon name="shield" size={18} /> Demo listings only. Prices and availability are not live.</div>
+        <div className="stay-list">
+          {matchingStays.map(stay => <article className="stay-card" key={stay.id}>
+            <div className={`stay-art ${stay.color}`}><span>STAY NEAR CARE</span><span className="stay-sun">☼</span></div>
+            <div className="provider-content">
+              <div className="card-title-row"><h3>{stay.name}</h3><span className="rating">★ {stay.rating}</span></div>
+              <p>{stay.type} <span className="separator">·</span> {stay.location}</p>
+              <span className="tag-row"><span>Sample property</span></span>
+              <Button variant="secondary" onClick={() => { setSelectedStay(stay); go("stay-detail"); }}>View stay <Icon name="arrow" size={17} /></Button>
+            </div>
+          </article>)}
+          {matchingStays.length === 0 && <div className="empty-state"><h3>No sample stays found</h3><p>Try another search.</p><Button variant="secondary" onClick={() => clearSearch(setStaySearch)}>Clear search</Button></div>}
+        </div>
+      </main>;
+      break;
+    case "stay-detail":
+      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("stay-search")}><Icon name="back" size={16} /> Accommodation</button><div className={`stay-art detail-stay ${selectedStay.color}`}><span>STAY NEAR CARE</span><span className="stay-sun">☼</span></div><div className="detail-title-row"><div><span className="eyebrow">SAMPLE PROPERTY</span><h1>{selectedStay.name}</h1><p>{selectedStay.type} <span className="separator">·</span> {selectedStay.location}</p></div><span className="rating large">★ {selectedStay.rating}</span></div><div className="info-card"><h3>A comfortable place to recharge</h3><p>This sample property is shown for interface preview. Check directly with a property for verified amenities, price, dates and policies.</p><div className="tag-row"><span>Wi-Fi · sample</span><span>Accessible entry · sample</span><span>Kitchen · sample</span></div></div><div className="notice-strip">No live room availability or rates are shown.</div><Button onClick={() => go("stay-reservation")}>Request a sample stay <Icon name="arrow" size={18} /></Button></main>;
+      break;
+    case "stay-reservation":
+      content = <main className="main-content narrow">{pageHeader("Review your stay", "Send no payment—this is only a demo.")}<div className="summary-card"><div className="summary-icon lilac"><Icon name="home" /></div><div><span className="eyebrow">SAMPLE PROPERTY</span><h2>{selectedStay.name}</h2><p>{demoDates?.stayRange ?? "Sample stay dates"} · 2 guests</p><span className="summary-line">Synthetic listing · No price provided</span></div></div><form className="stack-form" onSubmit={e => submit(e, "stay-confirmation")}><Field label="Guest name" placeholder="Your name" required /><Field label="Email address" type="email" placeholder="you@example.com" required /><label className="checkbox-line"><input type="checkbox" required /> I understand this is not a real reservation.</label><StatusNote status={status} success="Sample stay request created." /><Button type="submit" disabled={status === "loading"}>{status === "loading" ? "Submitting…" : "Continue with demo"}</Button></form><p className="fine-print">No reservation, payment or message is sent to a property.</p></main>;
+      break;
+    case "stay-confirmation":
+      content = <main className="center-page success-page"><div className="success-icon"><Icon name="check" size={36} /></div><span className="eyebrow">DEMO FLOW COMPLETE</span><h1>Your sample stay<br />is ready to review.</h1><p>This is a simulated request only. Nothing has been reserved or paid for.</p><div className="reference-card"><span>SAMPLE PROPERTY</span><b>{selectedStay.name}</b><small>{demoDates?.stayRange ?? "Sample stay dates"} · Synthetic availability</small></div><Button onClick={() => go("trip")}>View trip overview <Icon name="arrow" size={18} /></Button><Button variant="text" onClick={() => go("stay-search")}>Explore other stays</Button></main>;
+      break;
+    case "profile":
+      content = <main className="main-content">{pageHeader("Your profile", "A few details to make your experience yours.")}<div className="profile-card"><span className="profile-avatar">{demoProfileName.trim().charAt(0).toUpperCase()}</span><div><h2>{demoProfileName}</h2><p>{demoProfileEmail} · Demo profile</p><button className="inline-link" onClick={() => go("settings")}>Edit profile</button></div></div><div className="settings-group"><span className="eyebrow">PREFERENCES</span><button className="wide-row" onClick={() => go("settings")}><span className="row-icon peach"><Icon name="menu" /></span><span><b>Settings</b><small>Personal details and app preferences</small></span><Icon name="arrow" size={17} /></button><button className="wide-row" onClick={() => go("security")}><span className="row-icon teal"><Icon name="lock" /></span><span><b>Security & privacy</b><small>Keep your account protected</small></span><Icon name="arrow" size={17} /></button><button className="wide-row" onClick={() => go("notifications")}><span className="row-icon lilac"><Icon name="bell" /></span><span><b>Notifications</b><small>Choose what you hear from us</small></span><Icon name="arrow" size={17} /></button><button className="wide-row" onClick={() => go("help")}><span className="row-icon peach"><span>?</span></span><span><b>Help & support</b><small>Answers and friendly support</small></span><Icon name="arrow" size={17} /></button><button className="wide-row" onClick={() => go("review")}><span className="row-icon teal"><span>♡</span></span><span><b>Share feedback</b><small>Help us do better</small></span><Icon name="arrow" size={17} /></button></div><div className="logout-row"><Button variant="text" onClick={() => go("logout")}>Sign out</Button><button className="inline-link danger-link" onClick={() => go("deletion")}>Request account deletion</button></div><p className="fine-print">VitalsGo is a demo. Account actions are not transmitted.</p></main>;
+      break;
+    case "settings":
+      content = <main className="main-content narrow">{pageHeader("Settings", "Manage your profile and preferences.")}<form className="stack-form" onSubmit={e => submit(e)}><Field label="Full name" defaultValue={demoProfileName} required /><Field label="Email" type="email" defaultValue={demoProfileEmail} required /><Field label="Phone number" type="tel" placeholder="+91 00000 00000" /><label className="field"><span>Preferred language</span><select defaultValue="English"><option>English</option><option>हिन्दी</option><option>ಕನ್ನಡ</option><option>தமிழ்</option></select></label><StatusNote status={status} success="Demo form submitted. No profile or preference data was saved." /><Button type="submit" disabled={status === "loading"}>Save demo preferences</Button></form><button className="wide-row" onClick={() => go("preferences")}><span><b>App preferences</b><small>Language and accessibility</small></span><Icon name="arrow" /></button></main>;
+      break;
+    case "security":
+      content = <main className="main-content narrow">{pageHeader("Security & privacy", "You stay in control of your information.")}<div className="info-card"><span className="row-icon teal"><Icon name="shield" /></span><div><h3>Your account security</h3><p>Security controls are preview-only until connected to the authenticated API.</p></div></div><button className="wide-row" onClick={() => setStatus("error")}><span><b>Change password</b><small>Password changes unavailable in demo</small></span><Icon name="arrow" /></button><button className="wide-row" onClick={() => setStatus("error")}><span><b>Two-step verification</b><small>Not configured in demo</small></span><Icon name="arrow" /></button><button className="wide-row" onClick={() => go("privacy")}><span><b>Privacy controls</b><small>Data and consent information</small></span><Icon name="arrow" /></button><StatusNote status={status} success="" error="This security action requires the connected account service." /></main>;
+      break;
+    case "notifications":
+      content = <main className="main-content narrow">{pageHeader("Notifications", "A quiet place for updates about your journey.")}<div className="notice-strip"><Icon name="bell" size={18} /> Sample notifications only. No messages were delivered.</div><div className="notification-list"><article className="notification-card"><span className="row-icon teal"><Icon name="calendar" /></span><div><span className="eyebrow">SAMPLE APPOINTMENT</span><b>Your demo visit is coming up</b><p>Dr. Ananya Rao · {demoDates?.appointmentLong ?? "Sample date"}</p><small>Just now · Synthetic</small></div></article><article className="notification-card"><span className="row-icon peach"><Icon name="lock" /></span><div><span className="eyebrow">MEDICAL LOCKER</span><b>Your records stay in your control</b><p>Review sharing permissions whenever you need to.</p><small>Yesterday · Synthetic</small></div></article></div><Button variant="secondary" onClick={() => go("notification-preferences")}>Manage notification preferences</Button><p className="fine-print">This list is static demo content, not a notification feed.</p></main>;
+      break;
+    case "notification-preferences":
+      content = <main className="main-content narrow">{pageHeader("Notification preferences", "Choose what you’d like to hear about.")}<form onSubmit={e => submit(e)} className="toggle-list">{[["Appointment updates", "Changes to your care plans"], ["Medical Locker activity", "When consent settings change"], ["Trip reminders", "Gentle reminders about your plans"], ["Product updates", "News from the VitalsGo team"]].map(([title, detail], i) => <label className="toggle-row" key={title}><span><b>{title}</b><small>{detail}</small></span><input type="checkbox" defaultChecked={i < 3} aria-label={title} /></label>)}<StatusNote status={status} success="Demo choices submitted. Notification preferences were not saved." /><Button type="submit" disabled={status === "loading"}>Save preferences</Button><p className="fine-print">No notification settings are sent or actual messages delivered.</p></form></main>;
+      break;
+    case "preferences":
+      content = <main className="main-content narrow">{pageHeader("App preferences", "Make the experience work for you.")}<form className="stack-form" onSubmit={e => submit(e)}><label className="field"><span>Language</span><select defaultValue="English"><option>English</option><option>हिन्दी</option><option>ಕನ್ನಡ</option><option>தமிழ்</option></select></label><p className="fine-print">Language selection is not applied in this demo; the interface remains in English.</p><label className="checkbox-line"><input type="checkbox" checked={largeText} onChange={event => setLargeText(event.target.checked)} /> Larger text</label><label className="checkbox-line"><input type="checkbox" checked={reduceMotion} onChange={event => setReduceMotion(event.target.checked)} /> Reduce motion</label><label className="checkbox-line"><input type="checkbox" checked={highContrast} onChange={event => setHighContrast(event.target.checked)} /> Use higher contrast</label><StatusNote status={status} success="No account preferences were saved. Accessibility controls only affect this preview." /><Button type="submit">Save preferences</Button><p className="fine-print">Accessibility choices apply immediately in this preview and are not saved to an account.</p></form></main>;
+      break;
+    case "help":
+      content = <main className="main-content narrow">{pageHeader("How can we help?", "A little guidance, whenever you need it.")}<div className="faq-list"><details><summary>Can I book a real appointment here?</summary><p>No. This is a synthetic preview. No appointment is sent to a provider.</p></details><details><summary>Are these hospital and stay listings real?</summary><p>All listings, locations, ratings and availability shown in this demo are synthetic and should not be used to make care or travel decisions.</p></details><details><summary>How does document sharing work?</summary><p>The interface demonstrates a consent flow only. No medical record leaves this demo, and the connected service must enforce patient permissions.</p></details><details><summary>How can I get help?</summary><p>Use the demo ticket form to preview what support might look like. It will not be sent.</p></details></div><Button onClick={() => go("ticket")}>Contact support <Icon name="arrow" size={17} /></Button><button className="wide-row" onClick={() => go("emergency")}><span><b>Emergency information</b><small>For urgent help, contact local emergency services.</small></span><Icon name="arrow" /></button></main>;
+      break;
+    case "ticket":
+      content = <main className="main-content narrow">{pageHeader("Contact support", "Send a support request to the VitalsGo team.")}{!signedIn && <div className="notice-strip">Sign in is required to send a support request. <button className="inline-link" onClick={() => { setAuthMode("signin"); go("auth"); }}>Sign in</button></div>}<form className="stack-form" onSubmit={createSupportTicket}><label className="field"><span>Topic</span><select name="topic" defaultValue="Account help"><option>Account help</option><option>Appointments</option><option>Medical Locker</option><option>Accommodation</option><option>Other</option></select></label><label className="field"><span>Message</span><textarea name="message" required minLength={1} maxLength={5000} onChange={event => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? "" : "Enter at least one non-space character.")} placeholder="Tell us what you need help with. Please avoid sharing sensitive medical details." rows={5} /></label><StatusNote status={status} success="Your support request has been sent." error={accountError || "Your support request could not be sent."} /><Button type="submit" disabled={status === "loading" || !signedIn}>{status === "loading" ? "Sending…" : "Send support request"}</Button></form></main>;
+      break;
+    case "ticket-detail":
+      content = <main className="main-content narrow">{pageHeader("Support request received", "Your request is now recorded for the support team.")}<div className="info-card"><span className="eyebrow">SUPPORT REQUEST</span><h2>{supportTicketId}</h2><p>Status: Open</p><p>You can return to Help & support if you need to send another request.</p></div><Button variant="secondary" onClick={() => go("help")}>Back to Help & support</Button></main>;
+      break;
+    case "privacy":
+      content = <main className="main-content narrow">{pageHeader("Your privacy", "Your health information deserves thoughtful care.")}<div className="privacy-content"><div className="privacy-icon"><Icon name="shield" size={27} /></div><h2>You’re in control</h2><p>VitalsGo’s connected service must protect health information with authentication, patient ownership checks and explicit consent. This preview does not collect or store real health data.</p><h3>Sharing and consent</h3><p>When connected, sharing should name a recipient, scope and duration. Revoking access stops future VitalsGo access, but cannot guarantee deletion of copies a recipient already lawfully downloaded.</p><h3>Demo data only</h3><p>Every provider, appointment, record and property shown here is synthetic. No bookings, notifications or support requests are sent.</p><Button variant="secondary" onClick={() => go("locker")}>Back to Medical Locker</Button></div></main>;
+      break;
+    case "emergency":
+      content = <main className="main-content narrow">{pageHeader("Emergency information", "For urgent help, contact local emergency services directly.")}<div className="emergency-card"><span className="emergency-icon">!</span><h2>Need urgent medical care?</h2><p>This app is not an emergency service. If you may be in immediate danger, call your local emergency number or go to the nearest emergency department.</p><p>Emergency numbers differ by location. Verify the correct number with local authorities.</p></div><div className="info-card"><b>Share essential details</b><p>Keep important medication and allergy information accessible to your care team. Do not rely on this demo app for emergency records.</p></div></main>;
+      break;
+    case "review":
+      content = <main className="main-content narrow">{pageHeader("Share your feedback", "Your thoughts help us make care feel more human.")}<form className="stack-form" onSubmit={e => submit(e)}><label className="field"><span>What would you like to share?</span><select defaultValue="Your VitalsGo experience"><option>Your VitalsGo experience</option><option>Care discovery</option><option>Medical Locker</option><option>Travel planning</option></select></label><fieldset className="rating-field"><legend>Your rating</legend>{[1, 2, 3, 4, 5].map(n => <label key={n}><input type="radio" name="rating" value={n} required /><span aria-label={`${n} stars`}>★</span></label>)}</fieldset><label className="field"><span>Your feedback</span><textarea rows={5} placeholder="Tell us what you think…" required onChange={event => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? "" : "Enter at least one non-space character.")} /></label><StatusNote status={status} success="Thanks. Your sample feedback was not sent." /><Button type="submit">Submit demo feedback</Button><p className="fine-print">No review is published or transmitted.</p></form></main>;
+      break;
+    case "logout":
+      content = <main className="center-page"><div className="onboarding-illustration"><div className="round-icon"><Icon name="home" size={28} /></div></div><span className="eyebrow">SIGN OUT</span><h1>Ready to sign out?</h1><p>This ends your VitalsGo session on this device.</p><div className="center-actions"><Button onClick={signOut} disabled={status === "loading"}>{status === "loading" ? "Signing out…" : "Sign out"}</Button><Button variant="secondary" onClick={back}>Stay signed in</Button></div><StatusNote status={status} success="" error={accountError} /></main>;
+      break;
+    case "deletion":
+      content = <main className="main-content narrow">{pageHeader("Request account deletion", "You can ask to remove your account and associated data.")}<div className="consent-callout"><Icon name="shield" /><div><b>What happens to a request?</b><p>A connected service would verify the request and review applicable retention and safety requirements before taking action.</p></div></div><form className="stack-form" onSubmit={e => submit(e)}><Field label="Confirm your email" type="email" placeholder="asha@example.com" required /><label className="checkbox-line"><input type="checkbox" required /> I understand this submits a deletion request for review.</label><StatusNote status={status} success="Deletion request previewed only. Nothing was submitted." /><Button variant="danger" type="submit">Preview deletion request</Button></form><p className="fine-print">This demo does not have an account or send a deletion request.</p></main>;
+      break;
+    default:
+      content = <main className="main-content"><h1>Welcome</h1><Button onClick={() => go("home")}>Go home</Button></main>;
+  }
+
+  if (screen === "welcome") {
+    content = <main className="welcome-shell"><div className="welcome-copy"><span className="eyebrow">VITALSGO</span><h1>Care starts<br />with a clear next step.</h1><p>Create an account to find nearby healthcare providers in India and contact VitalsGo support.</p><Button onClick={() => go("onboarding")}>Get started <Icon name="arrow" size={18} /></Button><p className="signin-prompt">Already have an account? <button className="inline-link" onClick={() => { setAuthMode("signin"); go("auth"); }}>Sign in</button></p></div></main>;
+  }
+  if (screen === "home") {
+    content = <main className="main-content"><section className="hero-home"><div><span className="eyebrow">YOUR ACCOUNT</span><h1>Welcome, {demoProfileName.trim().split(/\s+/)[0] || "there"}.</h1><p>Your profile is ready. Search nearby India-based healthcare listings or reach the support team.</p><Button onClick={() => go("explore")}>Find nearby care <Icon name="arrow" size={18} /></Button></div></section><section className="section-heading"><div><span className="eyebrow">ACCOUNT</span><h2>Manage your journey</h2></div></section><div className="action-grid"><button className="action-card teal-card" onClick={() => go("profile")}>Your profile</button><button className="action-card peach-card" onClick={() => go("ticket")}>Contact support</button></div></main>;
+  }
+  if (screen === "profile") {
+    content = <main className="main-content narrow">{pageHeader("Your profile", "Account details saved to VitalsGo.")}<div className="profile-card"><span className="profile-avatar">{(profileData?.profile?.fullName ?? "T").charAt(0).toUpperCase()}</span><div><h2>{profileData?.profile?.fullName ?? demoProfileName}</h2><p>{profileData?.email ?? demoProfileEmail}</p>{profileData?.phone && <p>{profileData.phone}</p>}<p>Language: {profileData?.profile?.language ?? "en"}</p><p>Account status: {profileData?.status ?? "Active"}</p></div></div><div className="settings-group"><button className="wide-row" onClick={() => go("settings")}><span><b>Edit profile</b><small>Update account and emergency contact details</small></span><Icon name="arrow" /></button><button className="wide-row" onClick={() => go("ticket")}><span><b>Contact support</b><small>Send a request to the VitalsGo support team</small></span><Icon name="arrow" /></button></div><Button variant="text" onClick={() => go("logout")}>Sign out</Button></main>;
+  }
+  if (screen === "settings") {
+    const languageLabels: Record<string, string> = { en: "English", hi: "हिन्दी", kn: "ಕನ್ನಡ", ta: "தமிழ்" };
+    content = <main className="main-content narrow">{pageHeader("Edit your profile", "Profile changes are saved to your VitalsGo account.")}<form className="stack-form" onSubmit={saveSettings}><Field label="Full name" name="fullName" defaultValue={profileData?.profile?.fullName ?? demoProfileName} required /><Field label="Email address" name="email" type="email" defaultValue={profileData?.email ?? demoProfileEmail} disabled /><Field label="Emergency contact name" name="emergencyContactName" defaultValue={profileData?.profile?.emergencyContactName ?? ""} /><Field label="Emergency contact phone" name="emergencyContactPhone" type="tel" defaultValue={profileData?.profile?.emergencyContactPhone ?? ""} /><label className="field"><span>Preferred language</span><select name="language" defaultValue={languageLabels[profileData?.profile?.language ?? "en"] ?? "English"}><option>English</option><option>हिन्दी</option><option>ಕನ್ನಡ</option><option>தமிழ்</option></select></label><label className="checkbox-line"><input type="checkbox" checked={largeText} onChange={event => setLargeText(event.target.checked)} /> Larger text</label><label className="checkbox-line"><input type="checkbox" checked={reduceMotion} onChange={event => setReduceMotion(event.target.checked)} /> Reduce motion</label><label className="checkbox-line"><input type="checkbox" checked={highContrast} onChange={event => setHighContrast(event.target.checked)} /> Use higher contrast</label><StatusNote status={status} success="Your profile has been saved." error={accountError || "Your profile could not be saved."} /><Button type="submit" disabled={status === "loading"}>{status === "loading" ? "Saving…" : "Save profile"}</Button></form></main>;
+  }
+  if (screen === "help") {
+    content = <main className="main-content narrow">{pageHeader("How can we help?", "Get help with your VitalsGo account.")}<div className="faq-list"><details><summary>Are provider listings independently verified?</summary><p>No. India-based nearby listings are supplied by DoctorsAPI and have not been independently verified by VitalsGo.</p></details><details><summary>Can I book care through this app?</summary><p>Provider booking is not currently available. Contact the provider directly to confirm services and appointments.</p></details><details><summary>How do I contact support?</summary><p>Sign in and submit a support request. Your request will appear in the admin support queue.</p></details></div><Button onClick={() => go(signedIn ? "ticket" : "auth")}>Contact support <Icon name="arrow" size={17} /></Button></main>;
+  }
+  if (screen === "privacy") {
+    content = <main className="main-content narrow">{pageHeader("Your privacy", "Account and support information is protected by authenticated API access.")}<div className="privacy-content"><p>Nearby provider search uses your location only after you choose to search. VitalsGo sends the coordinates to DoctorsAPI through a server-side route to find India listings within 7.5 km.</p><p>Provider directory listings are third-party data and are not independently verified. Do not rely on this app for emergency care.</p></div></main>;
+  }
+  const liveScreens = new Set(["welcome", "onboarding", "auth", "profile-setup", "home", "explore", "hospital-results", "profile", "settings", "help", "ticket", "ticket-detail", "privacy", "emergency", "logout"]);
+  if (!liveScreens.has(screen)) {
+    content = <main className="main-content narrow">{pageHeader("Not available yet", "This workflow is not connected to a live VitalsGo service. No sample records are shown.")}<Button variant="secondary" onClick={() => go("home")}>Return home</Button></main>;
+  }
+
+  const isCore = ["home", "explore", "hospital-results", "profile"].includes(screen);
+  const isWelcome = ["welcome", "onboarding", "auth"].includes(screen);
+  const accessibilityClasses = [
+    isWelcome ? "welcome-app" : "",
+    largeText ? "accessibility-large-text" : "",
+    reduceMotion ? "accessibility-reduced-motion" : "",
+    highContrast ? "accessibility-high-contrast" : "",
+  ].filter(Boolean).join(" ");
+  return <div className={`app-shell ${accessibilityClasses}`}>{topbar}<div className="app-frame">{!isWelcome && !isCore && <button className="screen-back" onClick={back}><Icon name="back" size={16} /> Back</button>}{content}</div>{signedIn && navigation}<footer className="global-disclaimer">Third-party provider listings are not independently verified. VitalsGo is not an emergency service.</footer></div>;
+}

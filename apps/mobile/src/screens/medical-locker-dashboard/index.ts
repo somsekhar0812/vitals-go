@@ -1,0 +1,1 @@
+export { MedicalLockerDashboardScreen } from "./MedicalLockerDashboardScreen";

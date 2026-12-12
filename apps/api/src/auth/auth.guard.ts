@@ -1,0 +1,92 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { createHash } from "node:crypto";
+import { Reflector } from "@nestjs/core";
+import { PrismaService } from "../database/prisma.service.js";
+import { IS_PUBLIC_ROUTE } from "./public.decorator.js";
+
+export interface AuthenticatedPrincipal {
+  id: string;
+  sessionId: string;
+  platformRole: "TRAVELER" | "ADMIN";
+  memberships: Array<{
+    role: "OWNER" | "ADMIN" | "MANAGER" | "CLINICIAN" | "STAFF";
+    hospitalId: string | null;
+    accommodationId: string | null;
+  }>;
+}
+
+@Injectable()
+export class AuthGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_ROUTE, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic) return true;
+
+    // Only a trusted authentication adapter may populate request.user. A
+    // caller-supplied bearer token or body field is not an identity.
+    const request = context.switchToHttp().getRequest<{
+      headers: { authorization?: string };
+      user?: AuthenticatedPrincipal;
+    }>();
+    const authorization = request.headers.authorization;
+    const match =
+      typeof authorization === "string"
+        ? /^Bearer ([A-Za-z0-9_-]{40,})$/.exec(authorization)
+        : null;
+    if (!match) {
+      throw new UnauthorizedException();
+    }
+
+    const tokenHash = createHash("sha256").update(match[1]).digest("hex");
+    const session = await this.prisma.userSession.findUnique({
+      where: { tokenHash },
+      select: {
+        id: true,
+        userId: true,
+        expiresAt: true,
+        revokedAt: true,
+        user: {
+          select: {
+            status: true,
+            platformRole: true,
+            providerMemberships: {
+              select: {
+                role: true,
+                hospitalId: true,
+                accommodationId: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    if (
+      !session ||
+      session.revokedAt ||
+      session.expiresAt <= new Date() ||
+      session.user.status !== "ACTIVE"
+    ) {
+      throw new UnauthorizedException();
+    }
+
+    request.user = {
+      id: session.userId,
+      sessionId: session.id,
+      platformRole: session.user.platformRole,
+      memberships: session.user.providerMemberships,
+    };
+    return true;
+  }
+}

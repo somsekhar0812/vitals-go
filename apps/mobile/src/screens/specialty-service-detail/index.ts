@@ -1,0 +1,1 @@
+export { SpecialtyServiceDetailScreen } from "./SpecialtyServiceDetailScreen";

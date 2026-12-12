@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "VitalsGo",
+    "slug": "vitalsgo",
+    "scheme": "vitalsgo",
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

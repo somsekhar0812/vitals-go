@@ -1,0 +1,1 @@
+export { HealthCardQrScreen } from "./HealthCardQrScreen";
