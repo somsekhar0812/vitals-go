@@ -3,6 +3,7 @@ import { AuthModule } from "./auth/auth.module.js";
 import { AppConfigController } from "./config/app-config.controller.js";
 import { AppConfigService } from "./config/app-config.service.js";
 import { DatabaseModule } from "./database/database.module.js";
+import { HealthModule } from "./health/health.module.js";
 import { PortalsModule } from "./portals/portals.module.js";
 import {
   AccommodationBookingsModule,
@@ -15,6 +16,7 @@ import {
 @Module({
   imports: [
     DatabaseModule,
+    HealthModule,
     AuthModule,
     HospitalsModule,
     DoctorsModule,

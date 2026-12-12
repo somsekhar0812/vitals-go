@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpStatus,
   Param,
   Post,
@@ -65,8 +66,16 @@ export class AppointmentsController {
       },
     },
   })
-  create(@Req() request: RequestWithPrincipal, @Body() body: unknown) {
-    return this.appointments.create(authenticatedPatientId(request), body);
+  create(
+    @Req() request: RequestWithPrincipal,
+    @Body() body: unknown,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.appointments.create(
+      authenticatedPatientId(request),
+      body,
+      idempotencyKey,
+    );
   }
 
   @Get('me')

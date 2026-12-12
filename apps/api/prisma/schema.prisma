@@ -254,23 +254,25 @@ model AppointmentSlot {
 }
 
 model Appointment {
-  id         String             @id @default(uuid()) @db.Uuid
-  reference  String             @unique
-  travelerId String             @db.Uuid
-  hospitalId String             @db.Uuid
-  doctorId   String             @db.Uuid
-  slotId     String?            @unique @db.Uuid
-  status     AppointmentStatus  @default(REQUESTED)
-  reason     String?
-  notes      String?
-  createdAt  DateTime           @default(now()) @db.Timestamptz(6)
-  updatedAt  DateTime           @updatedAt @db.Timestamptz(6)
+  id             String             @id @default(uuid()) @db.Uuid
+  reference      String             @unique
+  travelerId     String             @db.Uuid
+  hospitalId     String             @db.Uuid
+  doctorId       String             @db.Uuid
+  slotId         String?            @unique @db.Uuid
+  status         AppointmentStatus  @default(REQUESTED)
+  reason         String?
+  notes          String?
+  idempotencyKey String?
+  createdAt      DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(6)
   traveler   User               @relation("TravelerAppointments", fields: [travelerId], references: [id], onDelete: Restrict)
   hospital   Hospital           @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
   doctor     Doctor             @relation(fields: [doctorId], references: [id], onDelete: Restrict)
   slot       AppointmentSlot?   @relation(fields: [slotId], references: [id], onDelete: SetNull)
   events     AppointmentEvent[]
 
+  @@unique([travelerId, idempotencyKey])
   @@index([travelerId, createdAt])
   @@index([hospitalId, status])
   @@index([doctorId, status])

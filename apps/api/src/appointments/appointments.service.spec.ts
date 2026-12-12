@@ -98,12 +98,28 @@ describe.skipIf(!integration)("AppointmentsService PostgreSQL workflow", () => {
     const body = await request();
     const created = await service.create(travelerId, body);
     expect(created.status).toBe("requested");
-    expect(created.source).toBe("postgresql");
+    // Persisted in Postgres, but reported as a synthetic, provider-unconfirmed
+    // request — the contract the traveler clients rely on for demo labelling.
+    expect(created.source).toBe("synthetic-demo");
+    expect(created.confirmationStatus).toBe("not_confirmed");
     await expect(service.create(otherTravelerId, body)).rejects.toThrow();
     const persisted = await prisma.appointment.findUnique({
       where: { id: created.id },
     });
     expect(persisted?.travelerId).toBe(travelerId);
+  });
+
+  it("returns the same appointment for a repeated idempotency key", async () => {
+    const body = await request();
+    const key = `idem-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const first = await service.create(travelerId, body, key);
+    const second = await service.create(travelerId, body, key);
+    expect(second.id).toBe(first.id);
+    expect(second.reference).toBe(first.reference);
+    const count = await prisma.appointment.count({
+      where: { travelerId, idempotencyKey: key },
+    });
+    expect(count).toBe(1);
   });
 
   it("prevents overlapping bookings for one traveler", async () => {

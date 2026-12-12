@@ -11,7 +11,25 @@ const TIME_ZONE = "Asia/Kolkata";
 export class AppointmentsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(patientId: string, input: unknown) {
+  async create(patientId: string, input: unknown, idempotencyKey?: string) {
+    const key = this.normalizeIdempotencyKey(idempotencyKey);
+
+    // Fast path: if this exact request was already processed, return the prior
+    // result instead of creating a duplicate appointment (duplicate taps/retries).
+    if (key) {
+      const prior = await this.prisma.appointment.findUnique({
+        where: {
+          travelerId_idempotencyKey: { travelerId: patientId, idempotencyKey: key },
+        },
+        include: {
+          slot: true,
+          doctor: { select: { name: true } },
+          hospital: { select: { name: true, address: true, city: true } },
+        },
+      });
+      if (prior) return this.publicAppointment(prior);
+    }
+
     const body = this.asObject(input);
     if (
       Object.keys(body).some(
@@ -46,7 +64,9 @@ export class AppointmentsService {
       );
     }
 
-    const appointment = await this.prisma.$transaction(
+    let appointment;
+    try {
+      appointment = await this.prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`
           SELECT pg_advisory_xact_lock(hashtext(${patientId}))::text AS lock
@@ -96,6 +116,7 @@ export class AppointmentsService {
             status: "REQUESTED",
             reason,
             notes,
+            idempotencyKey: key,
             events: {
               create: {
                 eventType: "REQUESTED",
@@ -112,9 +133,52 @@ export class AppointmentsService {
         return created;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    );
+      );
+    } catch (error) {
+      // Concurrent request with the same idempotency key won the race: return
+      // the appointment it created rather than surfacing a constraint error.
+      if (
+        key &&
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        const prior = await this.prisma.appointment.findUnique({
+          where: {
+            travelerId_idempotencyKey: { travelerId: patientId, idempotencyKey: key },
+          },
+          include: {
+            slot: true,
+            doctor: { select: { name: true } },
+            hospital: { select: { name: true, address: true, city: true } },
+          },
+        });
+        if (prior) return this.publicAppointment(prior);
+      }
+      throw error;
+    }
 
     return this.publicAppointment(appointment);
+  }
+
+  private normalizeIdempotencyKey(value: unknown): string | null {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "string") {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        "INVALID_IDEMPOTENCY_KEY",
+        "The idempotency key must be a string.",
+      );
+    }
+    const trimmed = value.trim();
+    if (trimmed.length === 0) return null;
+    if (trimmed.length > 200 || !/^[A-Za-z0-9_.:-]+$/.test(trimmed)) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        "INVALID_IDEMPOTENCY_KEY",
+        "The idempotency key must be 1-200 characters of letters, digits, or _.:-",
+      );
+    }
+    return trimmed;
   }
 
   async listMine(patientId: string, page: number, limit: number) {
