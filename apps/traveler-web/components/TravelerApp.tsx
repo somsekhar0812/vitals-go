@@ -29,7 +29,7 @@ type Tab = "Home" | "Explore" | "My Journey" | "Medical Locker" | "Profile";
 type Screen =
   | "welcome" | "onboarding" | "auth" | "profile-setup" | "home" | "explore" | "journey" | "locker" | "profile"
   | "hospital-results" | "hospital-details" | "doctor-profile" | "slots" | "appointment-details" | "booking-review"
-  | "booking-confirmation" | "appointment-detail" | "document-detail" | "share" | "share-revoked"
+  | "booking-confirmation" | "reschedule" | "appointment-detail" | "document-detail" | "share" | "share-revoked"
   | "trip" | "stay-search" | "stay-detail" | "stay-reservation" | "stay-confirmation" | "settings" | "security"
   | "notifications" | "notification-preferences" | "preferences" | "help" | "ticket" | "ticket-detail" | "privacy" | "emergency"
   | "review" | "logout" | "deletion";
@@ -218,6 +218,8 @@ export default function TravelerApp() {
   const [journeyStatus, setJourneyStatus] = useState<FormStatus>("idle");
   const [journeyAppointments, setJourneyAppointments] = useState<PilotAppointment[]>([]);
   const [journeyError, setJourneyError] = useState("");
+  const [rescheduleTarget, setRescheduleTarget] = useState<PilotAppointment | null>(null);
+  const [rescheduleError, setRescheduleError] = useState("");
   const consentActiveForDocument = consentActive && demoConsent.documentId === selectedDocument.id;
 
   useEffect(() => {
@@ -566,6 +568,29 @@ export default function TravelerApp() {
       setJourneyError(error instanceof ApiClientError ? error.message : "Your appointments could not be loaded.");
     }
   };
+  const startReschedule = async (appointment: PilotAppointment) => {
+    setRescheduleTarget(appointment);
+    setRescheduleError("");
+    setSelectedApiDoctor({ id: appointment.doctorId, name: appointment.doctorName, specialty: null, specialtyId: null, qualifications: null, source: "postgresql" });
+    setSlotDate(appointment.date);
+    go("reschedule");
+    await loadSlots(appointment.doctorId, appointment.date);
+  };
+  const confirmReschedule = async () => {
+    if (!rescheduleTarget || !selectedSlotId) return;
+    setStatus("loading");
+    setRescheduleError("");
+    try {
+      await api.appointments.reschedule(rescheduleTarget.id, { slotId: selectedSlotId, date: slotDate });
+      setStatus("success");
+      setRescheduleTarget(null);
+      await loadJourney();
+      go("journey");
+    } catch (error) {
+      setStatus("error");
+      setRescheduleError(error instanceof ApiClientError ? error.message : "The appointment could not be rescheduled. Please pick another time.");
+    }
+  };
   const cancelPilotAppointment = async (appointmentId: string) => {
     setJourneyStatus("loading");
     try {
@@ -773,6 +798,18 @@ export default function TravelerApp() {
     case "booking-confirmation":
       content = <main className="center-page success-page"><div className="success-icon"><Icon name="check" size={36} /></div><span className="eyebrow">REQUEST RECORDED · NOT PROVIDER-CONFIRMED</span><h1>Your request<br />has been recorded.</h1><p>{bookingReference?.message ?? "This is a synthetic request. The provider has not confirmed an appointment."}</p><div className="reference-card"><span>REQUEST REFERENCE</span><b>{bookingReference?.reference ?? "—"}</b><small>{bookingReference?.doctorName ?? selectedApiDoctor?.name} · {bookingReference ? `${bookingReference.date} · ${bookingReference.startTime}–${bookingReference.endTime}` : ""}</small></div><Button onClick={() => go("journey")}>View My Journey <Icon name="arrow" size={18} /></Button><Button variant="text" onClick={() => go("home")}>Back to home</Button></main>;
       break;
+    case "reschedule":
+      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("journey")}><Icon name="back" size={16} /> Back to My Journey</button>{pageHeader("Reschedule your request", `Move ${rescheduleTarget?.reference ?? "your request"} with ${rescheduleTarget?.doctorName ?? "your doctor"} to a new time.`, false)}
+        <label className="field"><span>New date</span><select value={slotDate} onChange={event => void changeSlotDate(event.target.value)}>{pilotDateOptions(10).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+        {slotsStatus === "loading" && <p className="status status-loading" role="status">Loading availability…</p>}
+        {slotsStatus === "error" && <p className="status status-error" role="alert">{bookingError || "Availability could not be loaded."}</p>}
+        {slotsStatus === "success" && slots.length === 0 && <div className="empty-state"><span className="empty-icon"><Icon name="calendar" size={24} /></span><h3>No slots on {formatPilotDate(slotDate)}</h3><p>Try another date.</p></div>}
+        {slots.length > 0 && <div className="slot-grid">{slots.map(slot => <button key={slot.id} className={`slot ${selectedSlotId === slot.id ? "selected" : ""}`} aria-pressed={selectedSlotId === slot.id} disabled={!slot.available} onClick={() => setSelectedSlotId(slot.id)}>{slot.startTime}–{slot.endTime}{!slot.available ? " (booked)" : ""}</button>)}</div>}
+        <div className="notice-strip"><Icon name="shield" size={18} /> The new slot is revalidated on the server; your old slot is released only if the move succeeds.</div>
+        <StatusNote status={status} success="" error={rescheduleError} />
+        <Button onClick={() => void confirmReschedule()} disabled={!selectedSlotId || status === "loading"}>{status === "loading" ? "Rescheduling…" : "Confirm new time"}</Button>
+      </main>;
+      break;
     case "journey": {
       const isPast = (item: PilotAppointment) => ["cancelled", "completed", "rejected"].includes(item.status.toLowerCase());
       const upcoming = journeyAppointments.filter(item => !isPast(item));
@@ -783,7 +820,7 @@ export default function TravelerApp() {
         {journeyStatus === "loading" && <p className="status status-loading" role="status">Loading your appointments…</p>}
         {journeyStatus === "error" && <p className="status status-error" role="alert">{journeyError}</p>}
         {journeyStatus === "success" && shown.length === 0 && <div className="empty-state"><span className="empty-icon"><Icon name="calendar" size={24} /></span><h3>No {journeyView} requests</h3><p>{journeyView === "upcoming" ? "Book a pilot appointment from Explore to see it here." : "Cancelled and completed requests will appear here."}</p></div>}
-        {shown.map(item => <article className="journey-appointment" key={item.id}><div className="appointment-date"><b>{item.date.slice(8, 10)}</b><span>{new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "short" }).format(new Date(`${item.date}T12:00:00Z`)).toUpperCase()}</span></div><div className="appointment-main"><span className="eyebrow">REQUEST · {item.confirmationStatus.replace(/_/g, " ").toUpperCase()}</span><h2>{item.doctorName}</h2><p>{item.hospital.name} · {item.hospital.city}</p><div className="appointment-time"><Icon name="calendar" size={15} /> {formatPilotDate(item.date)} <span>·</span> {item.startTime}–{item.endTime}</div><div className="tag-row"><span>Ref {item.reference}</span><span>{item.status}</span></div>{item.status.toLowerCase() === "requested" && <div className="appointment-actions"><Button variant="text" onClick={() => void cancelPilotAppointment(item.id)}>Cancel request</Button></div>}</div></article>)}
+        {shown.map(item => <article className="journey-appointment" key={item.id}><div className="appointment-date"><b>{item.date.slice(8, 10)}</b><span>{new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "short" }).format(new Date(`${item.date}T12:00:00Z`)).toUpperCase()}</span></div><div className="appointment-main"><span className="eyebrow">REQUEST · {item.confirmationStatus.replace(/_/g, " ").toUpperCase()}</span><h2>{item.doctorName}</h2><p>{item.hospital.name} · {item.hospital.city}</p><div className="appointment-time"><Icon name="calendar" size={15} /> {formatPilotDate(item.date)} <span>·</span> {item.startTime}–{item.endTime}</div><div className="tag-row"><span>Ref {item.reference}</span><span>{item.status}</span></div>{item.status.toLowerCase() === "requested" && <div className="appointment-actions"><Button variant="secondary" onClick={() => void startReschedule(item)}>Reschedule</Button><Button variant="text" onClick={() => void cancelPilotAppointment(item.id)}>Cancel request</Button></div>}</div></article>)}
         <div className="section-heading"><h2>Planning around your care</h2></div>
         <button className="wide-row" onClick={() => go("stay-search")}><span className="row-icon lilac"><Icon name="home" /></span><span><b>Find a place to stay</b><small>Explore synthetic stays nearby</small></span><Icon name="arrow" size={17} /></button>
       </main>;
@@ -908,7 +945,7 @@ export default function TravelerApp() {
   if (screen === "privacy") {
     content = <main className="main-content narrow">{pageHeader("Your privacy", "Account and support information is protected by authenticated API access.")}<div className="privacy-content"><p>Nearby provider search uses your location only after you choose to search. VitalsGo sends the coordinates to DoctorsAPI through a server-side route to find India listings within 7.5 km.</p><p>Provider directory listings are third-party data and are not independently verified. Do not rely on this app for emergency care.</p></div></main>;
   }
-  const liveScreens = new Set(["welcome", "onboarding", "auth", "profile-setup", "home", "explore", "hospital-results", "hospital-details", "doctor-profile", "slots", "appointment-details", "booking-review", "booking-confirmation", "journey", "profile", "settings", "help", "ticket", "ticket-detail", "privacy", "emergency", "logout"]);
+  const liveScreens = new Set(["welcome", "onboarding", "auth", "profile-setup", "home", "explore", "hospital-results", "hospital-details", "doctor-profile", "slots", "appointment-details", "booking-review", "booking-confirmation", "reschedule", "journey", "profile", "settings", "help", "ticket", "ticket-detail", "privacy", "emergency", "logout"]);
   if (!liveScreens.has(screen)) {
     content = <main className="main-content narrow">{pageHeader("Not available yet", "This workflow is not connected to a live VitalsGo service. No sample records are shown.")}<Button variant="secondary" onClick={() => go("home")}>Return home</Button></main>;
   }

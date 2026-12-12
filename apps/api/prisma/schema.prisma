@@ -246,7 +246,7 @@ model AppointmentSlot {
   status      SlotStatus   @default(AVAILABLE)
   refreshedAt DateTime     @default(now()) @db.Timestamptz(6)
   doctor      Doctor       @relation(fields: [doctorId], references: [id], onDelete: Cascade)
-  appointment Appointment?
+  appointments Appointment[]
 
   @@unique([doctorId, startsAt, endsAt])
   @@index([doctorId, startsAt, status])
@@ -259,7 +259,7 @@ model Appointment {
   travelerId     String             @db.Uuid
   hospitalId     String             @db.Uuid
   doctorId       String             @db.Uuid
-  slotId         String?            @unique @db.Uuid
+  slotId         String?            @db.Uuid
   status         AppointmentStatus  @default(REQUESTED)
   reason         String?
   notes          String?

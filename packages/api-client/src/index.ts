@@ -120,6 +120,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
       get: <T>(appointmentId: string) => get<T>(`/appointments/${id(appointmentId)}`),
       cancel: <T>(appointmentId: string) =>
         post<T>(`/appointments/${id(appointmentId)}/cancel`),
+      reschedule: <T>(appointmentId: string, body: unknown) =>
+        post<T>(`/appointments/${id(appointmentId)}/reschedule`, body),
     },
     medicalDocuments: {
       list: <T>(query: PageQuery = {}) => get<Page<T>>("/medical-documents", query),

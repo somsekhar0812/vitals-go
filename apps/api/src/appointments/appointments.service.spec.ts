@@ -29,7 +29,7 @@ describe.skipIf(!integration)("AppointmentsService PostgreSQL workflow", () => {
       where: {
         doctorId: { in: doctorIds },
         status: "BOOKED",
-        appointment: { is: null },
+        appointments: { none: {} },
       },
       data: { status: "AVAILABLE" },
     });
@@ -120,6 +120,38 @@ describe.skipIf(!integration)("AppointmentsService PostgreSQL workflow", () => {
       where: { travelerId, idempotencyKey: key },
     });
     expect(count).toBe(1);
+  });
+
+  it("reschedules a pending request to a different available slot and frees the old one", async () => {
+    const slots = await doctors.getSlots(doctorIds[0], date, 1, 20);
+    const available = slots.items.filter((item) => item.available);
+    const [first, second] = available;
+    if (!first || !second) throw new Error("Need two seeded slots");
+    const created = await service.create(travelerId, { doctorId: doctorIds[0], slotId: first.id, date });
+    const moved = await service.reschedule(travelerId, created.id, { slotId: second.id, date });
+    expect(moved.id).toBe(created.id);
+    expect(moved.slotId).toBe(second.id);
+    const oldSlot = await prisma.appointmentSlot.findUnique({ where: { id: first.id } });
+    const newSlot = await prisma.appointmentSlot.findUnique({ where: { id: second.id } });
+    expect(oldSlot?.status).toBe("AVAILABLE");
+    expect(newSlot?.status).toBe("BOOKED");
+    // Cannot reschedule onto an unavailable/foreign slot.
+    await expect(service.reschedule(travelerId, created.id, { slotId: second.id, date })).rejects.toThrow();
+  });
+
+  it("allows a freed slot to be rebooked after cancellation (no unique-constraint failure)", async () => {
+    const body = await request();
+    const created = await service.create(travelerId, body);
+    const cancelled = await service.cancel(travelerId, created.id);
+    expect(cancelled.status).toBe("cancelled");
+    // The same slot is now free and another traveler can book it.
+    const rebooked = await service.create(otherTravelerId, body);
+    expect(rebooked.status).toBe("requested");
+    expect(rebooked.slotId).toBe(created.slotId);
+    // Clean up the other traveler's rebooking so afterEach's slot reset covers it.
+    await prisma.appointment.updateMany({ where: { travelerId: otherTravelerId }, data: { slotId: null } });
+    await prisma.appointmentSlot.updateMany({ where: { id: created.slotId, status: "BOOKED" }, data: { status: "AVAILABLE" } });
+    await prisma.appointment.deleteMany({ where: { travelerId: otherTravelerId } });
   });
 
   it("prevents overlapping bookings for one traveler", async () => {

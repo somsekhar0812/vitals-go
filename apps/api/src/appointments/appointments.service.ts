@@ -260,6 +260,125 @@ export class AppointmentsService {
     });
   }
 
+  async reschedule(patientId: string, appointmentId: string, input: unknown) {
+    if (!this.isUuid(appointmentId)) throw this.notFound();
+    const body = this.asObject(input);
+    if (Object.keys(body).some((key) => !["slotId", "date"].includes(key))) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        "INVALID_RESCHEDULE",
+        "The reschedule request contains unsupported fields.",
+      );
+    }
+    const newSlotId = this.uuid(body.slotId, "slotId");
+    const date = this.date(body.date);
+
+    const appointment = await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`
+          SELECT pg_advisory_xact_lock(hashtext(${patientId}))::text AS lock
+        `;
+        const existing = await tx.appointment.findFirst({
+          where: { id: appointmentId, travelerId: patientId },
+          include: { slot: true },
+        });
+        if (!existing) throw this.notFound();
+        if (existing.status !== "REQUESTED") {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            "INVALID_STATUS_TRANSITION",
+            "Only a request that is still pending can be rescheduled.",
+          );
+        }
+        if (existing.slotId === newSlotId) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            "SLOT_UNCHANGED",
+            "Choose a different slot to reschedule.",
+          );
+        }
+
+        const newSlot = await tx.appointmentSlot.findUnique({
+          where: { id: newSlotId },
+        });
+        if (
+          !newSlot ||
+          newSlot.doctorId !== existing.doctorId ||
+          this.dateAtHospitalTime(newSlot.startsAt) !== date
+        ) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            "SLOT_UNAVAILABLE",
+            "The selected slot is not available for this doctor on that date.",
+          );
+        }
+
+        // Overlap against the traveler's OTHER active appointments.
+        const others = await tx.appointment.findMany({
+          where: {
+            travelerId: patientId,
+            id: { not: appointmentId },
+            status: { in: [...ACTIVE_APPOINTMENT_STATES] },
+          },
+          include: { slot: true },
+        });
+        const hasOverlap = others.some(
+          (other) =>
+            other.slot &&
+            other.slot.startsAt < newSlot.endsAt &&
+            other.slot.endsAt > newSlot.startsAt,
+        );
+        if (hasOverlap) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            "APPOINTMENT_CONFLICT",
+            "You already have an appointment at that time.",
+          );
+        }
+
+        const claimed = await tx.appointmentSlot.updateMany({
+          where: { id: newSlotId, status: "AVAILABLE" },
+          data: { status: "BOOKED" },
+        });
+        if (claimed.count !== 1) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            "SLOT_UNAVAILABLE",
+            "The selected slot is no longer available.",
+          );
+        }
+        if (existing.slotId) {
+          await tx.appointmentSlot.updateMany({
+            where: { id: existing.slotId, status: "BOOKED" },
+            data: { status: "AVAILABLE" },
+          });
+        }
+
+        const updated = await tx.appointment.update({
+          where: { id: appointmentId },
+          data: {
+            slotId: newSlotId,
+            events: {
+              create: {
+                eventType: "RESCHEDULED",
+                details: { from: existing.slotId, to: newSlotId },
+              },
+            },
+          },
+          include: {
+            slot: true,
+            doctor: { select: { name: true } },
+            hospital: { select: { name: true, address: true, city: true } },
+          },
+        });
+        return updated;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+
+    return this.publicAppointment(appointment);
+  }
+
   private publicAppointment(appointment: {
     id: string;
     reference: string;

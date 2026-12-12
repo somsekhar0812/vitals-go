@@ -109,4 +109,25 @@ export class AppointmentsController {
   ) {
     return this.appointments.cancel(authenticatedPatientId(request), appointmentId);
   }
+
+  @Post(':appointmentId/reschedule')
+  @ApiOperation({ summary: 'Move a pending appointment request to a different available slot' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['slotId', 'date'],
+      additionalProperties: false,
+      properties: {
+        slotId: { type: 'string', format: 'uuid' },
+        date: { type: 'string', format: 'date' },
+      },
+    },
+  })
+  reschedule(
+    @Req() request: RequestWithPrincipal,
+    @Param('appointmentId') appointmentId: string,
+    @Body() body: unknown,
+  ) {
+    return this.appointments.reschedule(authenticatedPatientId(request), appointmentId, body);
+  }
 }
