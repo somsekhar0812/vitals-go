@@ -34,6 +34,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
     path: string,
     init: RequestInit = {},
     query?: Query,
+    extraHeaders?: Record<string, string>,
   ): Promise<T> {
     const url = new URL(`${baseUrl}/api${path}`, globalThis.location?.origin ?? "http://localhost");
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -41,6 +42,9 @@ export function createApiClient(options: ApiClientOptions = {}) {
     }
 
     const headers = new Headers(init.headers);
+    for (const [key, value] of Object.entries(extraHeaders ?? {})) {
+      if (value) headers.set(key, value);
+    }
     if (init.body !== undefined) headers.set("content-type", "application/json");
     const token = options.getAccessToken?.();
     if (token) headers.set("authorization", `Bearer ${token}`);
@@ -61,8 +65,13 @@ export function createApiClient(options: ApiClientOptions = {}) {
   }
 
   const get = <T>(path: string, query?: Query) => request<T>(path, {}, query);
-  const post = <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+  const post = <T>(path: string, body?: unknown, extraHeaders?: Record<string, string>) =>
+    request<T>(
+      path,
+      { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) },
+      undefined,
+      extraHeaders,
+    );
   const patch = <T>(path: string, body: unknown) =>
     request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
   const put = <T>(path: string, body: unknown) =>
@@ -105,7 +114,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
         get<Page<T>>(`/doctors/${id(doctorId)}/slots`, { date }),
     },
     appointments: {
-      create: <T>(body: unknown) => post<T>("/appointments", body),
+      create: <T>(body: unknown, idempotencyKey?: string) =>
+        post<T>("/appointments", body, idempotencyKey ? { "idempotency-key": idempotencyKey } : undefined),
       mine: <T>(query: PageQuery = {}) => get<Page<T>>("/appointments/me", query),
       get: <T>(appointmentId: string) => get<T>(`/appointments/${id(appointmentId)}`),
       cancel: <T>(appointmentId: string) =>

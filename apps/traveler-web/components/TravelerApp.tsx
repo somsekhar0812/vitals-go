@@ -11,6 +11,19 @@ import {
 } from "@/lib/demo-api";
 import type { Profile } from "@vitalsgo/contracts";
 import type { NearbyProvider, NearbyProvidersResponse } from "@/lib/nearby-providers";
+import {
+  bookingIdempotencyKey,
+  formatPilotDate,
+  istDateString,
+  pilotDateOptions,
+  type ApiPage,
+  type PilotAppointment,
+  type PilotDoctor,
+  type PilotHospital,
+  type PilotHospitalDetail,
+  type PilotSlot,
+  type PilotSlotsResponse,
+} from "@/lib/pilot";
 
 type Tab = "Home" | "Explore" | "My Journey" | "Medical Locker" | "Profile";
 type Screen =
@@ -88,6 +101,7 @@ function getDemoDates(): DemoDates {
 const tabs: { name: Tab; icon: string }[] = [
   { name: "Home", icon: "home" },
   { name: "Explore", icon: "search" },
+  { name: "My Journey", icon: "journey" },
   { name: "Profile", icon: "profile" },
 ];
 
@@ -187,6 +201,23 @@ export default function TravelerApp() {
   const [largeText, setLargeText] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [highContrast, setHighContrast] = useState(false);
+  // Live VitalsGo pilot booking slice (real API, synthetic fixtures).
+  const [pilotStatus, setPilotStatus] = useState<FormStatus>("idle");
+  const [pilotHospitals, setPilotHospitals] = useState<PilotHospital[]>([]);
+  const [pilotError, setPilotError] = useState("");
+  const [selectedApiHospital, setSelectedApiHospital] = useState<PilotHospitalDetail | null>(null);
+  const [apiDoctors, setApiDoctors] = useState<PilotDoctor[]>([]);
+  const [apiDoctorsStatus, setApiDoctorsStatus] = useState<FormStatus>("idle");
+  const [selectedApiDoctor, setSelectedApiDoctor] = useState<PilotDoctor | null>(null);
+  const [slotDate, setSlotDate] = useState<string>(() => istDateString(1));
+  const [slots, setSlots] = useState<PilotSlot[]>([]);
+  const [slotsStatus, setSlotsStatus] = useState<FormStatus>("idle");
+  const [selectedSlotId, setSelectedSlotId] = useState<string>("");
+  const [bookingReference, setBookingReference] = useState<PilotAppointment | null>(null);
+  const [bookingError, setBookingError] = useState("");
+  const [journeyStatus, setJourneyStatus] = useState<FormStatus>("idle");
+  const [journeyAppointments, setJourneyAppointments] = useState<PilotAppointment[]>([]);
+  const [journeyError, setJourneyError] = useState("");
   const consentActiveForDocument = consentActive && demoConsent.documentId === selectedDocument.id;
 
   useEffect(() => {
@@ -206,6 +237,12 @@ export default function TravelerApp() {
       setScreen("auth");
     });
   }, [api]);
+
+  useEffect(() => {
+    if (screen === "explore" && pilotStatus === "idle") void loadPilotHospitals();
+    if (screen === "journey" && signedIn) void loadJourney();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, signedIn]);
 
   const go = (next: Screen) => {
     setStatus("idle");
@@ -435,6 +472,110 @@ export default function TravelerApp() {
       setNearbySearch({ status: "error", hospitals: [], doctors: [], message });
     }, { enableHighAccuracy: false, maximumAge: 300_000, timeout: 12_000 });
   };
+  const loadPilotHospitals = async () => {
+    setPilotStatus("loading");
+    setPilotError("");
+    try {
+      const page = await api.hospitals.list<PilotHospital>({ limit: 50 }) as unknown as ApiPage<PilotHospital>;
+      setPilotHospitals(page.items);
+      setPilotStatus("success");
+    } catch (error) {
+      setPilotStatus("error");
+      setPilotError(error instanceof ApiClientError ? error.message : "Pilot hospitals could not be loaded. Is the VitalsGo API running?");
+    }
+  };
+  const openPilotHospital = async (hospital: PilotHospital) => {
+    setSelectedApiDoctor(null);
+    setApiDoctors([]);
+    go("hospital-details");
+    setApiDoctorsStatus("loading");
+    try {
+      const [detail, doctorsPage] = await Promise.all([
+        api.hospitals.get<PilotHospitalDetail>(hospital.id),
+        api.hospitals.doctors<PilotDoctor>(hospital.id, { limit: 50 }) as unknown as Promise<ApiPage<PilotDoctor>>,
+      ]);
+      setSelectedApiHospital(detail);
+      setApiDoctors(doctorsPage.items);
+      setApiDoctorsStatus("success");
+    } catch (error) {
+      setSelectedApiHospital({ ...hospital, phone: null, email: null, facilities: [], verificationStatus: "VERIFIED" });
+      setApiDoctorsStatus("error");
+      setPilotError(error instanceof ApiClientError ? error.message : "This hospital's care team could not be loaded.");
+    }
+  };
+  const openPilotDoctor = (doctor: PilotDoctor) => {
+    setSelectedApiDoctor(doctor);
+    setSelectedSlotId("");
+    go("doctor-profile");
+  };
+  const loadSlots = async (doctorId: string, date: string) => {
+    setSlotsStatus("loading");
+    setSelectedSlotId("");
+    try {
+      const response = await api.doctors.slots<PilotSlot>(doctorId, date) as unknown as PilotSlotsResponse;
+      setSlots(response.items);
+      setSlotsStatus("success");
+    } catch (error) {
+      setSlots([]);
+      setSlotsStatus("error");
+      setBookingError(error instanceof ApiClientError ? error.message : "Availability could not be loaded.");
+    }
+  };
+  const openSlots = async () => {
+    if (!selectedApiDoctor) return;
+    go("slots");
+    await loadSlots(selectedApiDoctor.id, slotDate);
+  };
+  const changeSlotDate = async (date: string) => {
+    setSlotDate(date);
+    if (selectedApiDoctor) await loadSlots(selectedApiDoctor.id, date);
+  };
+  const confirmPilotBooking = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedApiDoctor || !selectedSlotId) return;
+    setStatus("loading");
+    setBookingError("");
+    try {
+      const appointment = await api.appointments.create<PilotAppointment>(
+        {
+          doctorId: selectedApiDoctor.id,
+          slotId: selectedSlotId,
+          date: slotDate,
+          ...(visitReason.trim() ? { reason: visitReason.trim() } : {}),
+          ...(visitNotes.trim() ? { notes: visitNotes.trim() } : {}),
+        },
+        bookingIdempotencyKey(selectedApiDoctor.id, selectedSlotId, slotDate),
+      );
+      setBookingReference(appointment);
+      setStatus("success");
+      go("booking-confirmation");
+    } catch (error) {
+      setStatus("error");
+      setBookingError(error instanceof ApiClientError ? error.message : "Your request could not be submitted. Please try again.");
+    }
+  };
+  const loadJourney = async () => {
+    setJourneyStatus("loading");
+    setJourneyError("");
+    try {
+      const page = await api.appointments.mine<PilotAppointment>({ limit: 50 }) as unknown as ApiPage<PilotAppointment>;
+      setJourneyAppointments(page.items);
+      setJourneyStatus("success");
+    } catch (error) {
+      setJourneyStatus("error");
+      setJourneyError(error instanceof ApiClientError ? error.message : "Your appointments could not be loaded.");
+    }
+  };
+  const cancelPilotAppointment = async (appointmentId: string) => {
+    setJourneyStatus("loading");
+    try {
+      await api.appointments.cancel(appointmentId);
+      await loadJourney();
+    } catch (error) {
+      setJourneyStatus("error");
+      setJourneyError(error instanceof ApiClientError ? error.message : "The appointment could not be cancelled.");
+    }
+  };
   const startApp = () => { setAuthMode("register"); go("auth"); };
   const back = () => {
     const target = history.at(-1);
@@ -554,31 +695,100 @@ export default function TravelerApp() {
             </div>
           )}
         </section>
-        <div className="results-header"><span>Listings are shown only after a location search.</span><button className="inline-link" onClick={() => go("stay-search")}>Need a place to stay? <Icon name="arrow" size={15} /></button></div>
-        {nearbySearch.status !== "success" && <p className="fine-print">No sample providers are substituted. Listings depend on DoctorsAPI coverage in your area.</p>}
+        <section className="nearby-search">
+          <div>
+            <h2>VitalsGo pilot hospitals · Mumbai</h2>
+            <p>Verified sample listings served by the VitalsGo API. These are synthetic development records — not real, provider-confirmed facilities — and you can complete a demo booking request against them.</p>
+          </div>
+          {pilotStatus === "loading" && <p className="status status-loading" role="status">Loading pilot hospitals…</p>}
+          {pilotStatus === "error" && (
+            <div>
+              <p className="status status-error" role="alert">{pilotError}</p>
+              <Button variant="secondary" onClick={() => void loadPilotHospitals()}>Try again</Button>
+            </div>
+          )}
+          {pilotStatus === "success" && pilotHospitals.length === 0 && (
+            <p>No pilot hospitals are loaded. Run the API seed to add synthetic fixtures.</p>
+          )}
+          {pilotStatus === "success" && pilotHospitals.length > 0 && (
+            <div className="nearby-results" aria-live="polite">
+              {pilotHospitals
+                .filter(h => `${h.name} ${h.city} ${h.specialties.join(" ")}`.toLowerCase().includes(careSearch.toLowerCase()))
+                .map(hospital => (
+                  <article className="nearby-provider" key={hospital.id}>
+                    <div className="nearby-provider-heading">
+                      <h3>{hospital.name}</h3>
+                      <span className="demo-tag"><span className="demo-dot" /> Sample</span>
+                    </div>
+                    <p>{[hospital.address, hospital.city].filter(Boolean).join(", ")}</p>
+                    {hospital.specialties.length > 0 && <p>Specialties: {hospital.specialties.join(", ")}</p>}
+                    <small>Synthetic pilot record · verified in the development database · not a real facility</small>
+                    <div style={{ marginTop: "0.75rem" }}>
+                      <Button variant="secondary" onClick={() => void openPilotHospital(hospital)}>View hospital & book <Icon name="arrow" size={16} /></Button>
+                    </div>
+                  </article>
+                ))}
+            </div>
+          )}
+        </section>
+        <div className="results-header"><span>Nearby listings are shown only after a location search.</span><button className="inline-link" onClick={() => go("stay-search")}>Need a place to stay? <Icon name="arrow" size={15} /></button></div>
+        {nearbySearch.status !== "success" && <p className="fine-print">No sample providers are substituted into the nearby search. Listings depend on DoctorsAPI coverage in your area.</p>}
       </main>;
       break;
     case "hospital-details":
-      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("explore")}><Icon name="back" size={16} /> Back to search</button><div className={`detail-art provider-art ${selectedHospital.image}`}><span className="art-cross"><Icon name="cross" size={42} /></span><DemoTag /></div><div className="detail-title-row"><div><span className="eyebrow">SYNTHETIC PROVIDER PROFILE</span><h1>{selectedHospital.name}</h1><p>{selectedHospital.specialty} <span className="separator">·</span> {selectedHospital.location}</p></div><span className="rating large">★ {selectedHospital.rating}</span></div><p className="body-copy">{selectedHospital.description}</p><div className="info-card"><h3>Care available in this demo</h3><div className="tag-row">{selectedHospital.services.map(s => <span key={s}>{s}</span>)}</div><p className="fine-print">Services and availability shown here are synthetic and not confirmed by a provider.</p></div><div className="section-heading"><h2>Meet the care team</h2><button className="inline-link" onClick={() => go("doctor-profile")}>View all</button></div><div className="doctor-list">{doctors.slice(0, 2).map(doctor => <button key={doctor.id} className="doctor-row" onClick={() => { setSelectedDoctor(doctor); go("doctor-profile"); }}><span className="doctor-avatar">{doctor.name.split(" ").at(-1)?.[0]}</span><span><b>{doctor.name}</b><small>{doctor.specialty} · ★ {doctor.rating}</small></span><Icon name="arrow" size={17} /></button>)}</div><Button onClick={() => go("doctor-profile")}>Explore doctors <Icon name="arrow" size={18} /></Button></main>;
+      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("explore")}><Icon name="back" size={16} /> Back to search</button>
+        <div className="detail-title-row"><div><span className="eyebrow">SYNTHETIC PILOT PROVIDER · VITALSGO API</span><h1>{selectedApiHospital?.name ?? "Hospital"}</h1><p>{[selectedApiHospital?.address, selectedApiHospital?.city].filter(Boolean).join(", ")}</p></div><DemoTag /></div>
+        {selectedApiHospital && (selectedApiHospital.phone || selectedApiHospital.email) && <p className="body-copy">{[selectedApiHospital.phone, selectedApiHospital.email].filter(Boolean).join(" · ")}</p>}
+        <div className="info-card"><h3>Specialties & facilities</h3><div className="tag-row">{(selectedApiHospital?.specialties ?? []).map(s => <span key={s}>{s}</span>)}{(selectedApiHospital?.facilities ?? []).map(f => <span key={f}>{f}</span>)}</div><p className="fine-print">This is a synthetic pilot record verified in the development database only. It is not a real, provider-confirmed facility.</p></div>
+        <div className="section-heading"><h2>Meet the care team</h2></div>
+        {apiDoctorsStatus === "loading" && <p className="status status-loading" role="status">Loading doctors…</p>}
+        {apiDoctorsStatus === "error" && <p className="status status-error" role="alert">{pilotError || "The care team could not be loaded."}</p>}
+        {apiDoctorsStatus === "success" && apiDoctors.length === 0 && <div className="empty-state"><h3>No doctors listed</h3><p>This pilot hospital has no bookable doctors yet.</p></div>}
+        <div className="doctor-list">{apiDoctors.map(doctor => <button key={doctor.id} className="doctor-row" onClick={() => openPilotDoctor(doctor)}><span className="doctor-avatar">{doctor.name.split(" ").at(-1)?.[0]}</span><span><b>{doctor.name}</b><small>{doctor.specialty ?? "General"}{doctor.qualifications ? ` · ${doctor.qualifications}` : ""}</small></span><Icon name="arrow" size={17} /></button>)}</div>
+      </main>;
       break;
     case "doctor-profile":
-      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("hospital-details")}><Icon name="back" size={16} /> Back to hospital</button><div className="doctor-profile"><span className="doctor-avatar large-avatar">{selectedDoctor.name.split(" ").at(-1)?.[0]}</span><span className="eyebrow">SYNTHETIC DOCTOR PROFILE</span><h1>{selectedDoctor.name}</h1><p>{selectedDoctor.specialty} <span className="separator">·</span> {selectedDoctor.experience}</p><span className="rating">★ {selectedDoctor.rating} sample rating</span></div><div className="info-card"><h3>A thoughtful approach to care</h3><p className="body-copy">This sample profile represents a clinician listing for preview only. Please verify credentials, services and availability with a participating provider.</p></div><h2>Choose a visit</h2><div className="visit-options"><button className="visit-option selected" aria-pressed="true">In-person consultation <small>At {selectedHospital.name}</small></button><button className="visit-option" disabled>Video consultation <small>Not available in this demo</small></button></div><Button onClick={() => go("slots")}>Choose a time <Icon name="arrow" size={18} /></Button></main>;
+      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("hospital-details")}><Icon name="back" size={16} /> Back to hospital</button><div className="doctor-profile"><span className="doctor-avatar large-avatar">{selectedApiDoctor?.name.split(" ").at(-1)?.[0]}</span><span className="eyebrow">SYNTHETIC PILOT DOCTOR · VITALSGO API</span><h1>{selectedApiDoctor?.name ?? "Doctor"}</h1><p>{selectedApiDoctor?.specialty ?? "General"}{selectedApiDoctor?.qualifications ? ` · ${selectedApiDoctor.qualifications}` : ""}</p></div><div className="info-card"><h3>A thoughtful approach to care</h3><p className="body-copy">This is a synthetic pilot clinician record for development. Credentials, services and availability are not provider-confirmed.</p></div><h2>Choose a visit</h2><div className="visit-options"><button className="visit-option selected" aria-pressed="true">In-person consultation <small>At {selectedApiHospital?.name ?? "the pilot hospital"}</small></button><button className="visit-option" disabled>Video consultation <small>Not available in this pilot</small></button></div><Button onClick={() => void openSlots()}>Choose a time <Icon name="arrow" size={18} /></Button></main>;
       break;
     case "slots":
-      content = <main className="main-content narrow">{pageHeader("Choose a time", "Select a sample appointment time.")}<div className="info-card soft-card"><Icon name="calendar" /><span><b>{demoDates?.appointmentLong ?? "Sample appointment date"}</b><small>Dates and availability are simulated</small></span><button className="inline-link" onClick={() => setStatus("error")}>Change</button></div><div className="slot-grid">{["09:00 AM", "10:30 AM", "11:45 AM", "02:00 PM", "03:30 PM", "04:15 PM"].map(slot => <button key={slot} className={`slot ${selectedSlot === slot ? "selected" : ""}`} aria-pressed={selectedSlot === slot} onClick={() => setSelectedSlot(slot)}>{slot}</button>)}</div><div className="notice-strip"><Icon name="shield" size={18} /> Sample slots are not live, held or guaranteed.</div><StatusNote status={status} success="" error="Date changes are unavailable in this synthetic preview." /><Button onClick={() => go("appointment-details")}>Continue <Icon name="arrow" size={18} /></Button></main>;
+      content = <main className="main-content narrow">{pageHeader("Choose a time", "Live availability from the VitalsGo pilot API.")}
+        <label className="field"><span>Appointment date</span><select value={slotDate} onChange={event => void changeSlotDate(event.target.value)}>{pilotDateOptions(10).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+        {slotsStatus === "loading" && <p className="status status-loading" role="status">Loading availability…</p>}
+        {slotsStatus === "error" && <p className="status status-error" role="alert">{bookingError || "Availability could not be loaded."}</p>}
+        {slotsStatus === "success" && slots.length === 0 && <div className="empty-state"><span className="empty-icon"><Icon name="calendar" size={24} /></span><h3>No slots on {formatPilotDate(slotDate)}</h3><p>Try another date.</p></div>}
+        {slots.length > 0 && <div className="slot-grid">{slots.map(slot => <button key={slot.id} className={`slot ${selectedSlotId === slot.id ? "selected" : ""}`} aria-pressed={selectedSlotId === slot.id} disabled={!slot.available} onClick={() => setSelectedSlotId(slot.id)}>{slot.startTime}–{slot.endTime}{!slot.available ? " (booked)" : ""}</button>)}</div>}
+        <div className="notice-strip"><Icon name="shield" size={18} /> Availability is synthetic and not provider-confirmed. Your slot is revalidated when you submit.</div>
+        <Button onClick={() => go("appointment-details")} disabled={!selectedSlotId}>Continue <Icon name="arrow" size={18} /></Button></main>;
       break;
-    case "appointment-details":
-      content = <main className="main-content narrow">{pageHeader("Appointment details", "Tell the care team what you would like help with.")}<div className="info-card soft-card"><Icon name="calendar" /><span><b>{selectedDoctor.name}</b><small>{selectedHospital.name} · {demoDates?.appointmentLong ?? "Sample appointment date"} · {selectedSlot}</small></span></div><form className="stack-form" onSubmit={event => { event.preventDefault(); const values = new FormData(event.currentTarget); setVisitReason(String(values.get("visitReason") ?? "").trim()); setVisitNotes(String(values.get("visitNotes") ?? "")); go("booking-review"); }}><label className="field"><span>Reason for visit</span><textarea name="visitReason" required onChange={event => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? "" : "Enter at least one non-space character.")} maxLength={500} defaultValue={visitReason} placeholder="Briefly describe the reason for your visit" rows={4} /></label><label className="field"><span>Additional notes <small>(optional)</small></span><textarea name="visitNotes" maxLength={1000} defaultValue={visitNotes} placeholder="Anything else the provider should know?" rows={3} /></label><p className="fine-print">Avoid entering sensitive medical details in this demo. Your notes are not sent or stored.</p><Button type="submit">Review details <Icon name="arrow" size={18} /></Button></form></main>;
+    case "appointment-details": {
+      const slotTime = slots.find(s => s.id === selectedSlotId);
+      content = <main className="main-content narrow">{pageHeader("Appointment details", "Tell the care team what you would like help with.")}<div className="info-card soft-card"><Icon name="calendar" /><span><b>{selectedApiDoctor?.name ?? "Doctor"}</b><small>{selectedApiHospital?.name ?? "Pilot hospital"} · {formatPilotDate(slotDate)}{slotTime ? ` · ${slotTime.startTime}–${slotTime.endTime}` : ""}</small></span></div><form className="stack-form" onSubmit={event => { event.preventDefault(); const values = new FormData(event.currentTarget); setVisitReason(String(values.get("visitReason") ?? "").trim()); setVisitNotes(String(values.get("visitNotes") ?? "")); go("booking-review"); }}><label className="field"><span>Reason for visit</span><textarea name="visitReason" required onChange={event => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? "" : "Enter at least one non-space character.")} maxLength={500} defaultValue={visitReason} placeholder="Briefly describe the reason for your visit" rows={4} /></label><label className="field"><span>Additional notes <small>(optional)</small></span><textarea name="visitNotes" maxLength={1000} defaultValue={visitNotes} placeholder="Anything else the provider should know?" rows={3} /></label><p className="fine-print">Avoid entering sensitive medical details. Your reason and notes are sent to the VitalsGo pilot API and stored with your synthetic request.</p><Button type="submit" disabled={!selectedSlotId}>Review details <Icon name="arrow" size={18} /></Button></form></main>;
       break;
-    case "booking-review":
-      content = <main className="main-content narrow">{pageHeader("Review your visit", "Please check the details before continuing.")}<div className="summary-card"><div className="summary-icon"><Icon name="calendar" /></div><div><span className="eyebrow">SAMPLE APPOINTMENT</span><h2>{selectedDoctor.name}</h2><p>{selectedDoctor.specialty}</p><div className="summary-line">{demoDates?.appointmentLong ?? "Sample appointment date"} <span>·</span> {selectedSlot}</div><div className="summary-line">{selectedHospital.name}</div><div className="summary-line">Reason: {visitReason}</div>{visitNotes.trim() && <div className="summary-line">Additional notes: {visitNotes}</div>}</div></div><form onSubmit={e => submit(e, "booking-confirmation")} className="stack-form"><label className="checkbox-line"><input type="checkbox" required /> I understand this is a simulated appointment request.</label><StatusNote status={status} success="Your sample request is being prepared." /><Button type="submit" disabled={status === "loading"}>{status === "loading" ? "Submitting…" : "Confirm demo request"}</Button></form><p className="fine-print">No live slot is checked or reserved. No appointment is made.</p></main>;
+    }
+    case "booking-review": {
+      const slotTime = slots.find(s => s.id === selectedSlotId);
+      content = <main className="main-content narrow">{pageHeader("Review your visit", "Please check the details before submitting your request.")}<div className="summary-card"><div className="summary-icon"><Icon name="calendar" /></div><div><span className="eyebrow">PILOT REQUEST · NOT PROVIDER-CONFIRMED</span><h2>{selectedApiDoctor?.name ?? "Doctor"}</h2><p>{selectedApiDoctor?.specialty ?? "General"}</p><div className="summary-line">{formatPilotDate(slotDate)} <span>·</span> {slotTime ? `${slotTime.startTime}–${slotTime.endTime}` : "—"}</div><div className="summary-line">{selectedApiHospital?.name ?? "Pilot hospital"}</div><div className="summary-line">Reason: {visitReason}</div>{visitNotes.trim() && <div className="summary-line">Additional notes: {visitNotes}</div>}</div></div><form onSubmit={confirmPilotBooking} className="stack-form"><label className="checkbox-line"><input type="checkbox" required /> I understand this is a synthetic request and the provider has not confirmed any appointment.</label><StatusNote status={status} success="Submitting your request…" error={bookingError || "Your request could not be submitted."} /><Button type="submit" disabled={status === "loading" || !selectedSlotId}>{status === "loading" ? "Submitting…" : "Submit request"}</Button></form><p className="fine-print">The slot is revalidated on the server and held against duplicate submissions. This is not a provider-confirmed booking.</p></main>;
       break;
+    }
     case "booking-confirmation":
-      content = <main className="center-page success-page"><div className="success-icon"><Icon name="check" size={36} /></div><span className="eyebrow">DEMO FLOW COMPLETE</span><h1>All set for your<br />sample visit.</h1><p>This is a simulated confirmation, not a real appointment.</p><div className="reference-card"><span>DEMO REFERENCE</span><b>VG-DEMO-1842</b><small>{selectedDoctor.name} · {selectedSlot}</small></div><Button onClick={() => go("journey")}>View My Journey <Icon name="arrow" size={18} /></Button><Button variant="text" onClick={() => go("home")}>Back to home</Button></main>;
+      content = <main className="center-page success-page"><div className="success-icon"><Icon name="check" size={36} /></div><span className="eyebrow">REQUEST RECORDED · NOT PROVIDER-CONFIRMED</span><h1>Your request<br />has been recorded.</h1><p>{bookingReference?.message ?? "This is a synthetic request. The provider has not confirmed an appointment."}</p><div className="reference-card"><span>REQUEST REFERENCE</span><b>{bookingReference?.reference ?? "—"}</b><small>{bookingReference?.doctorName ?? selectedApiDoctor?.name} · {bookingReference ? `${bookingReference.date} · ${bookingReference.startTime}–${bookingReference.endTime}` : ""}</small></div><Button onClick={() => go("journey")}>View My Journey <Icon name="arrow" size={18} /></Button><Button variant="text" onClick={() => go("home")}>Back to home</Button></main>;
       break;
-    case "journey":
-      content = <main className="main-content">{pageHeader("My Journey", "Your plans and next steps, together.")}<div className="journey-tabs"><button className={journeyView === "upcoming" ? "active" : ""} aria-pressed={journeyView === "upcoming"} onClick={() => { setJourneyView("upcoming"); setStatus("idle"); }}>Upcoming <span>1</span></button><button className={journeyView === "past" ? "active" : ""} aria-pressed={journeyView === "past"} onClick={() => { setJourneyView("past"); setStatus("idle"); }}>Past</button><button onClick={() => go("trip")}>Trip overview</button></div>{journeyView === "upcoming" ? <><article className="journey-appointment"><div className="appointment-date"><b>{demoDates?.appointmentDay ?? "—"}</b><span>{demoDates?.appointmentMonth ?? "—"}</span></div><div className="appointment-main"><span className="eyebrow">SAMPLE APPOINTMENT</span><h2>{selectedDoctor.name}</h2><p>{selectedDoctor.specialty} · {selectedHospital.name}</p><div className="appointment-time"><Icon name="calendar" size={15} /> {demoDates?.appointmentShort ?? "Sample date"} <span>·</span> {selectedSlot}</div><div className="tag-row"><span>Simulated request</span></div><div className="appointment-actions"><Button variant="secondary" onClick={() => go("appointment-detail")}>View details</Button><Button variant="text" onClick={() => setStatus("error")}>Cancel request</Button></div></div></article><StatusNote status={status} success="" error="This demo request cannot be cancelled because it was never sent to a provider." /></> : <div className="empty-state"><span className="empty-icon"><Icon name="calendar" size={24} /></span><h3>No past visits yet</h3><p>Your completed appointments will appear here.</p></div>}<div className="section-heading"><h2>Planning around your care</h2></div><button className="wide-row" onClick={() => go("trip")}><span className="row-icon peach"><Icon name="pin" /></span><span><b>Your trip overview</b><small>Keep travel details together</small></span><Icon name="arrow" size={17} /></button><button className="wide-row" onClick={() => go("stay-search")}><span className="row-icon lilac"><Icon name="home" /></span><span><b>Find a place to stay</b><small>Explore synthetic stays nearby</small></span><Icon name="arrow" size={17} /></button></main>;
+    case "journey": {
+      const isPast = (item: PilotAppointment) => ["cancelled", "completed", "rejected"].includes(item.status.toLowerCase());
+      const upcoming = journeyAppointments.filter(item => !isPast(item));
+      const past = journeyAppointments.filter(isPast);
+      const shown = journeyView === "upcoming" ? upcoming : past;
+      content = <main className="main-content">{pageHeader("My Journey", "Your appointment requests from the VitalsGo pilot API.")}
+        <div className="journey-tabs"><button className={journeyView === "upcoming" ? "active" : ""} aria-pressed={journeyView === "upcoming"} onClick={() => { setJourneyView("upcoming"); }}>Upcoming <span>{upcoming.length}</span></button><button className={journeyView === "past" ? "active" : ""} aria-pressed={journeyView === "past"} onClick={() => { setJourneyView("past"); }}>Past <span>{past.length}</span></button><button onClick={() => void loadJourney()}>Refresh</button></div>
+        {journeyStatus === "loading" && <p className="status status-loading" role="status">Loading your appointments…</p>}
+        {journeyStatus === "error" && <p className="status status-error" role="alert">{journeyError}</p>}
+        {journeyStatus === "success" && shown.length === 0 && <div className="empty-state"><span className="empty-icon"><Icon name="calendar" size={24} /></span><h3>No {journeyView} requests</h3><p>{journeyView === "upcoming" ? "Book a pilot appointment from Explore to see it here." : "Cancelled and completed requests will appear here."}</p></div>}
+        {shown.map(item => <article className="journey-appointment" key={item.id}><div className="appointment-date"><b>{item.date.slice(8, 10)}</b><span>{new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "short" }).format(new Date(`${item.date}T12:00:00Z`)).toUpperCase()}</span></div><div className="appointment-main"><span className="eyebrow">REQUEST · {item.confirmationStatus.replace(/_/g, " ").toUpperCase()}</span><h2>{item.doctorName}</h2><p>{item.hospital.name} · {item.hospital.city}</p><div className="appointment-time"><Icon name="calendar" size={15} /> {formatPilotDate(item.date)} <span>·</span> {item.startTime}–{item.endTime}</div><div className="tag-row"><span>Ref {item.reference}</span><span>{item.status}</span></div>{item.status.toLowerCase() === "requested" && <div className="appointment-actions"><Button variant="text" onClick={() => void cancelPilotAppointment(item.id)}>Cancel request</Button></div>}</div></article>)}
+        <div className="section-heading"><h2>Planning around your care</h2></div>
+        <button className="wide-row" onClick={() => go("stay-search")}><span className="row-icon lilac"><Icon name="home" /></span><span><b>Find a place to stay</b><small>Explore synthetic stays nearby</small></span><Icon name="arrow" size={17} /></button>
+      </main>;
       break;
+    }
     case "appointment-detail":
       content = <main className="main-content narrow">{pageHeader("Appointment details", "A sample booking request for preview only.")}<div className="info-card"><span className="eyebrow">SIMULATED REQUEST</span><h2>{selectedDoctor.name}</h2><p>{selectedDoctor.specialty} at {selectedHospital.name}</p><hr /><p><Icon name="calendar" size={16} /> {demoDates?.appointmentLong ?? "Sample appointment date"} · {selectedSlot}</p><p>Reference: VG-DEMO-1842</p><div className="notice-strip">This is not an actual confirmed visit. Contact a provider directly for real care.</div></div><Button variant="secondary" onClick={() => go("journey")}>Back to My Journey</Button></main>;
       break;
@@ -698,12 +908,12 @@ export default function TravelerApp() {
   if (screen === "privacy") {
     content = <main className="main-content narrow">{pageHeader("Your privacy", "Account and support information is protected by authenticated API access.")}<div className="privacy-content"><p>Nearby provider search uses your location only after you choose to search. VitalsGo sends the coordinates to DoctorsAPI through a server-side route to find India listings within 7.5 km.</p><p>Provider directory listings are third-party data and are not independently verified. Do not rely on this app for emergency care.</p></div></main>;
   }
-  const liveScreens = new Set(["welcome", "onboarding", "auth", "profile-setup", "home", "explore", "hospital-results", "profile", "settings", "help", "ticket", "ticket-detail", "privacy", "emergency", "logout"]);
+  const liveScreens = new Set(["welcome", "onboarding", "auth", "profile-setup", "home", "explore", "hospital-results", "hospital-details", "doctor-profile", "slots", "appointment-details", "booking-review", "booking-confirmation", "journey", "profile", "settings", "help", "ticket", "ticket-detail", "privacy", "emergency", "logout"]);
   if (!liveScreens.has(screen)) {
     content = <main className="main-content narrow">{pageHeader("Not available yet", "This workflow is not connected to a live VitalsGo service. No sample records are shown.")}<Button variant="secondary" onClick={() => go("home")}>Return home</Button></main>;
   }
 
-  const isCore = ["home", "explore", "hospital-results", "profile"].includes(screen);
+  const isCore = ["home", "explore", "hospital-results", "journey", "profile"].includes(screen);
   const isWelcome = ["welcome", "onboarding", "auth"].includes(screen);
   const accessibilityClasses = [
     isWelcome ? "welcome-app" : "",
