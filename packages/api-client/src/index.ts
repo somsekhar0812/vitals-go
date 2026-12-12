@@ -106,6 +106,11 @@ export function createApiClient(options: ApiClientOptions = {}) {
     specialties: {
       list: <T>(query: PageQuery & { q?: string } = {}) => get<Page<T>>("/specialties", query),
     },
+    nearby: {
+      sources: <T>() => get<T>("/nearby/sources"),
+      facilities: <T>(query: { lat: number; lng: number; radiusMeters?: number; limit?: number }) =>
+        get<T>("/nearby/facilities", query),
+    },
     doctors: {
       list: <T>(query: PageQuery & { city?: string; specialtyId?: string; q?: string } = {}) =>
         get<Page<T>>("/doctors", query),

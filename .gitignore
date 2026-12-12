@@ -4,3 +4,9 @@ coverage/
 .env
 .env.*
 !.env.example
+
+# Build outputs / caches
+.next/
+out/
+*.tsbuildinfo
+.turbo/

@@ -4,6 +4,7 @@ import { AppConfigController } from "./config/app-config.controller.js";
 import { AppConfigService } from "./config/app-config.service.js";
 import { DatabaseModule } from "./database/database.module.js";
 import { HealthModule } from "./health/health.module.js";
+import { NearbyModule } from "./nearby/nearby.module.js";
 import { PortalsModule } from "./portals/portals.module.js";
 import {
   AccommodationBookingsModule,
@@ -17,6 +18,7 @@ import {
   imports: [
     DatabaseModule,
     HealthModule,
+    NearbyModule,
     AuthModule,
     HospitalsModule,
     DoctorsModule,

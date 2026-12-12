@@ -10,13 +10,15 @@ import {
   properties,
 } from "@/lib/demo-api";
 import type { Profile } from "@vitalsgo/contracts";
-import type { NearbyProvider, NearbyProvidersResponse } from "@/lib/nearby-providers";
 import {
   bookingIdempotencyKey,
+  formatDistance,
   formatPilotDate,
   istDateString,
   pilotDateOptions,
   type ApiPage,
+  type NearbyFacility,
+  type NearbyFacilitiesResponse,
   type PilotAppointment,
   type PilotDoctor,
   type PilotHospital,
@@ -52,9 +54,9 @@ type DemoConsent = {
 };
 type NearbySearch = {
   status: "idle" | "loading" | "success" | "error";
-  hospitals: NearbyProvider[];
-  doctors: NearbyProvider[];
+  facilities: NearbyFacility[];
   message: string;
+  configured: boolean;
 };
 
 function getDemoDates(): DemoDates {
@@ -170,14 +172,14 @@ export default function TravelerApp() {
   const [staySearch, setStaySearch] = useState("");
   const [nearbySearch, setNearbySearch] = useState<NearbySearch>({
     status: "idle",
-    hospitals: [],
-    doctors: [],
+    facilities: [],
     message: "",
+    configured: true,
   });
   const nearbyCache = useRef<{
     key: string;
     expiresAt: number;
-    result: NearbyProvidersResponse;
+    result: NearbyFacilitiesResponse;
   } | null>(null);
   const [selectedHospital, setSelectedHospital] = useState(hospitals[0]);
   const [selectedDoctor, setSelectedDoctor] = useState(doctors[0]);
@@ -412,57 +414,42 @@ export default function TravelerApp() {
   };
   const findNearbyCare = () => {
     if (!navigator.geolocation) {
-      setNearbySearch({
-        status: "error",
-        hospitals: [],
-        doctors: [],
-        message: "Location access is not available in this browser.",
-      });
+      setNearbySearch({ status: "error", facilities: [], configured: true, message: "Location access is not available in this browser." });
       return;
     }
 
-    setNearbySearch({ status: "loading", hospitals: [], doctors: [], message: "" });
+    setNearbySearch({ status: "loading", facilities: [], message: "", configured: true });
     navigator.geolocation.getCurrentPosition(async position => {
       try {
         const latitude = position.coords.latitude;
         const longitude = position.coords.longitude;
         const cacheKey = `${latitude.toFixed(3)},${longitude.toFixed(3)}`;
         const cached = nearbyCache.current;
+        const apply = (result: NearbyFacilitiesResponse) => setNearbySearch({
+          status: "success",
+          facilities: result.items,
+          configured: result.configured,
+          message: result.configured
+            ? (result.items.length === 0 ? "No hospitals were found near your location." : (result.note ?? ""))
+            : (result.message ?? "Nearby search is not configured yet."),
+        });
         if (cached?.key === cacheKey && cached.expiresAt > Date.now()) {
-          setNearbySearch({
-            status: "success",
-            ...cached.result,
-            message: cached.result.warnings.join(" "),
-          });
+          apply(cached.result);
           return;
         }
-        const query = new URLSearchParams({
-          latitude: String(latitude),
-          longitude: String(longitude),
+        const result = await api.nearby.facilities<NearbyFacilitiesResponse>({
+          lat: latitude,
+          lng: longitude,
+          radiusMeters: 7500,
         });
-        const response = await fetch(`/api/nearby-providers?${query}`);
-        const result = await response.json() as NearbyProvidersResponse | { message?: string };
-        if (!response.ok) {
-          throw new Error("message" in result && result.message
-            ? result.message
-            : "Nearby provider search failed. Please try again.");
-        }
-        if (!("hospitals" in result) || !Array.isArray(result.hospitals) || !Array.isArray(result.doctors)) {
-          throw new Error("Nearby provider search returned an invalid response. Please try again.");
-        }
         nearbyCache.current = { key: cacheKey, expiresAt: Date.now() + 5 * 60_000, result };
-        setNearbySearch({
-          status: "success",
-          hospitals: result.hospitals,
-          doctors: result.doctors,
-          message: result.warnings.join(" "),
-        });
+        apply(result);
       } catch (error) {
         setNearbySearch({
           status: "error",
-          hospitals: [],
-          doctors: [],
-          message: error instanceof Error ? error.message : "Nearby provider search failed. Please try again.",
+          facilities: [],
+          configured: true,
+          message: error instanceof ApiClientError ? error.message : "Nearby hospital search failed. Please try again.",
         });
       }
     }, error => {
@@ -471,7 +458,7 @@ export default function TravelerApp() {
         : error.code === error.TIMEOUT
           ? "Your location could not be determined in time. Please try again."
           : "Your location could not be determined. Please check your device settings.";
-      setNearbySearch({ status: "error", hospitals: [], doctors: [], message });
+      setNearbySearch({ status: "error", facilities: [], configured: true, message });
     }, { enableHighAccuracy: false, maximumAge: 300_000, timeout: 12_000 });
   };
   const loadPilotHospitals = async () => {
@@ -677,46 +664,42 @@ export default function TravelerApp() {
     case "explore":
     case "hospital-results":
       content = <main className="main-content">
-        {pageHeader(screen === "explore" ? "Find care near you" : "Care near you", "Search India-based hospital and doctor listings from DoctorsAPI.", false)}
+        {pageHeader(screen === "explore" ? "Find care near you" : "Care near you", "Real nearby hospitals by your location, plus bookable VitalsGo pilot hospitals.", false)}
         <section className="nearby-search">
           <div>
-            <h2>Nearby providers in India</h2>
-            <p>Search DoctorsAPI listings within 7.5 km. Your location is shared only after you choose to search.</p>
+            <h2>Hospitals near you</h2>
+            <p>Real hospitals from Google Places within ~7.5 km. Your location is shared only after you choose to search. Listings are not VitalsGo-verified and are not bookable in-app.</p>
           </div>
           <Button onClick={findNearbyCare} disabled={nearbySearch.status === "loading"}>
-            {nearbySearch.status === "loading" ? "Finding nearby care…" : "Use my location"}
+            {nearbySearch.status === "loading" ? "Finding nearby hospitals…" : "Use my location"}
           </Button>
-          <div className="search-panel">{searchBox("Filter providers by name or specialty", careSearch, setCareSearch)}</div>
+          <div className="search-panel">{searchBox("Filter hospitals by name", careSearch, setCareSearch)}</div>
           {nearbySearch.status === "error" && <p className="status status-error" role="alert">{nearbySearch.message}</p>}
-          {nearbySearch.status === "loading" && <p className="status status-loading" role="status">Looking for India-based providers within 7.5 km…</p>}
-          {nearbySearch.status === "success" && (
+          {nearbySearch.status === "loading" && <p className="status status-loading" role="status">Looking for hospitals within 7.5 km…</p>}
+          {nearbySearch.status === "success" && !nearbySearch.configured && (
+            <p className="status status-warning" role="status">{nearbySearch.message}</p>
+          )}
+          {nearbySearch.status === "success" && nearbySearch.configured && (
             <div className="nearby-results" aria-live="polite">
-              {nearbySearch.message && <p className="status status-warning" role="status">{nearbySearch.message}</p>}
-              <p className="nearby-results-heading">
-                {nearbySearch.hospitals.length + nearbySearch.doctors.length === 0
-                  ? "No India-based DoctorsAPI listings were found within 7.5 km of your location."
-                  : `${nearbySearch.hospitals.length} healthcare organizations and ${nearbySearch.doctors.length} doctors in India found within 7.5 km.`}
-              </p>
-              {[...nearbySearch.hospitals, ...nearbySearch.doctors]
-                .filter(provider => `${provider.name} ${provider.city} ${provider.state} ${provider.specialties.join(" ")}`.toLowerCase().includes(careSearch.toLowerCase()))
-                .map(provider => (
-                  <article className="nearby-provider" key={`${provider.type}-${provider.id}`}>
-                    <div className="nearby-provider-heading">
-                      <h3>{provider.name}</h3>
-                      <span>{provider.distanceKm} km</span>
-                    </div>
-                    <p>{provider.type === "hospital" ? "Healthcare organization" : "Doctor"}{provider.credentials ? ` · ${provider.credentials}` : ""}</p>
-                    <p>{[provider.address, provider.city, provider.state].filter(Boolean).join(", ") || "Address not provided"}</p>
-                    {provider.specialties.length > 0 && <p>Specialties: {provider.specialties.join(", ")}</p>}
-                    {provider.phone && <p>Phone: {provider.phone}</p>}
-                    {provider.fax && <p>Fax: {provider.fax}</p>}
-                    {provider.npi && <p>NPI: {provider.npi}</p>}
-                    <small>India listing provided by DoctorsAPI · not independently verified by VitalsGo</small>
-                  </article>
-                ))}
-              {[...nearbySearch.hospitals, ...nearbySearch.doctors].length > 0 &&
-                [...nearbySearch.hospitals, ...nearbySearch.doctors].filter(provider => `${provider.name} ${provider.city} ${provider.state} ${provider.specialties.join(" ")}`.toLowerCase().includes(careSearch.toLowerCase())).length === 0 &&
-                <p>No listings match that filter.</p>}
+              {(() => {
+                const matches = nearbySearch.facilities.filter(f => `${f.name} ${f.address ?? ""}`.toLowerCase().includes(careSearch.toLowerCase()));
+                if (nearbySearch.facilities.length === 0) return <p className="nearby-results-heading">No hospitals were found within 7.5 km of your location.</p>;
+                return <>
+                  <p className="nearby-results-heading">{nearbySearch.facilities.length} hospital{nearbySearch.facilities.length === 1 ? "" : "s"} within 7.5 km.</p>
+                  {matches.map(f => (
+                    <article className="nearby-provider" key={f.id}>
+                      <div className="nearby-provider-heading">
+                        <h3>{f.name}</h3>
+                        {f.distanceMeters !== null && <span>{formatDistance(f.distanceMeters)}</span>}
+                      </div>
+                      {f.address && <p>{f.address}</p>}
+                      {(f.rating !== null || f.phone) && <p>{[f.rating !== null ? `★ ${f.rating}` : null, f.phone].filter(Boolean).join(" · ")}</p>}
+                      <small>Listing from {f.sourceLabel} · not independently verified by VitalsGo · not bookable in-app</small>
+                    </article>
+                  ))}
+                  {matches.length === 0 && <p>No hospitals match that filter.</p>}
+                </>;
+              })()}
             </div>
           )}
         </section>
@@ -757,7 +740,7 @@ export default function TravelerApp() {
           )}
         </section>
         <div className="results-header"><span>Nearby listings are shown only after a location search.</span><button className="inline-link" onClick={() => go("stay-search")}>Need a place to stay? <Icon name="arrow" size={15} /></button></div>
-        {nearbySearch.status !== "success" && <p className="fine-print">No sample providers are substituted into the nearby search. Listings depend on DoctorsAPI coverage in your area.</p>}
+        {nearbySearch.status !== "success" && <p className="fine-print">No sample providers are substituted into the nearby search. Nearby listings come from Google Places and depend on coverage in your area.</p>}
       </main>;
       break;
     case "hospital-details":
@@ -940,10 +923,10 @@ export default function TravelerApp() {
     content = <main className="main-content narrow">{pageHeader("Edit your profile", "Profile changes are saved to your VitalsGo account.")}<form className="stack-form" onSubmit={saveSettings}><Field label="Full name" name="fullName" defaultValue={profileData?.profile?.fullName ?? demoProfileName} required /><Field label="Email address" name="email" type="email" defaultValue={profileData?.email ?? demoProfileEmail} disabled /><Field label="Emergency contact name" name="emergencyContactName" defaultValue={profileData?.profile?.emergencyContactName ?? ""} /><Field label="Emergency contact phone" name="emergencyContactPhone" type="tel" defaultValue={profileData?.profile?.emergencyContactPhone ?? ""} /><label className="field"><span>Preferred language</span><select name="language" defaultValue={languageLabels[profileData?.profile?.language ?? "en"] ?? "English"}><option>English</option><option>हिन्दी</option><option>ಕನ್ನಡ</option><option>தமிழ்</option></select></label><label className="checkbox-line"><input type="checkbox" checked={largeText} onChange={event => setLargeText(event.target.checked)} /> Larger text</label><label className="checkbox-line"><input type="checkbox" checked={reduceMotion} onChange={event => setReduceMotion(event.target.checked)} /> Reduce motion</label><label className="checkbox-line"><input type="checkbox" checked={highContrast} onChange={event => setHighContrast(event.target.checked)} /> Use higher contrast</label><StatusNote status={status} success="Your profile has been saved." error={accountError || "Your profile could not be saved."} /><Button type="submit" disabled={status === "loading"}>{status === "loading" ? "Saving…" : "Save profile"}</Button></form></main>;
   }
   if (screen === "help") {
-    content = <main className="main-content narrow">{pageHeader("How can we help?", "Get help with your VitalsGo account.")}<div className="faq-list"><details><summary>Are provider listings independently verified?</summary><p>No. India-based nearby listings are supplied by DoctorsAPI and have not been independently verified by VitalsGo.</p></details><details><summary>Can I book care through this app?</summary><p>Provider booking is not currently available. Contact the provider directly to confirm services and appointments.</p></details><details><summary>How do I contact support?</summary><p>Sign in and submit a support request. Your request will appear in the admin support queue.</p></details></div><Button onClick={() => go(signedIn ? "ticket" : "auth")}>Contact support <Icon name="arrow" size={17} /></Button></main>;
+    content = <main className="main-content narrow">{pageHeader("How can we help?", "Get help with your VitalsGo account.")}<div className="faq-list"><details><summary>Are provider listings independently verified?</summary><p>No. Nearby hospital listings come from Google Places and have not been independently verified by VitalsGo. Only the VitalsGo pilot hospitals are bookable in-app.</p></details><details><summary>Can I book care through this app?</summary><p>Provider booking is not currently available. Contact the provider directly to confirm services and appointments.</p></details><details><summary>How do I contact support?</summary><p>Sign in and submit a support request. Your request will appear in the admin support queue.</p></details></div><Button onClick={() => go(signedIn ? "ticket" : "auth")}>Contact support <Icon name="arrow" size={17} /></Button></main>;
   }
   if (screen === "privacy") {
-    content = <main className="main-content narrow">{pageHeader("Your privacy", "Account and support information is protected by authenticated API access.")}<div className="privacy-content"><p>Nearby provider search uses your location only after you choose to search. VitalsGo sends the coordinates to DoctorsAPI through a server-side route to find India listings within 7.5 km.</p><p>Provider directory listings are third-party data and are not independently verified. Do not rely on this app for emergency care.</p></div></main>;
+    content = <main className="main-content narrow">{pageHeader("Your privacy", "Account and support information is protected by authenticated API access.")}<div className="privacy-content"><p>Nearby hospital search uses your location only after you choose to search. VitalsGo sends the coordinates to the VitalsGo API, which queries Google Places server-side to find hospitals within 7.5 km. Your location is never sent to third parties from your browser.</p><p>Nearby listings are third-party data and are not independently verified. Do not rely on this app for emergency care.</p></div></main>;
   }
   const liveScreens = new Set(["welcome", "onboarding", "auth", "profile-setup", "home", "explore", "hospital-results", "hospital-details", "doctor-profile", "slots", "appointment-details", "booking-review", "booking-confirmation", "reschedule", "journey", "profile", "settings", "help", "ticket", "ticket-detail", "privacy", "emergency", "logout"]);
   if (!liveScreens.has(screen)) {

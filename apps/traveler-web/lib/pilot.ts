@@ -15,6 +15,35 @@ export interface ApiPage<T> {
   totalPages: number;
 }
 
+export interface NearbyFacility {
+  id: string;
+  name: string;
+  address: string | null;
+  location: { lat: number; lng: number } | null;
+  distanceMeters: number | null;
+  source: string;
+  sourceLabel: string;
+  verified: boolean;
+  bookable: boolean;
+  rating: number | null;
+  phone: string | null;
+}
+
+export interface NearbyFacilitiesResponse {
+  items: NearbyFacility[];
+  configured: boolean;
+  message?: string;
+  note?: string;
+  sources?: { source: string; label: string }[];
+  failedSources?: string[];
+}
+
+export function formatDistance(meters: number | null): string {
+  if (meters === null) return "";
+  if (meters < 1000) return `${meters} m`;
+  return `${(meters / 1000).toFixed(1)} km`;
+}
+
 export interface PilotHospital {
   id: string;
   name: string;

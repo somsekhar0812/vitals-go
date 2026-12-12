@@ -85,9 +85,25 @@ Then: register an account → **Explore** → **VitalsGo pilot hospitals · Mumb
 → pick a hospital → doctor → time → submit. The request is a real, persisted,
 provider-*unconfirmed* record; see it in **My Journey**.
 
-> `apps/traveler-web/.env.local` may contain a `DOCTORS_API_KEY` used by the
-> separate "nearby providers" feature. It is git-ignored. Rotate any key that
-> was ever committed or shared.
+### Nearby hospitals (Google Places)
+
+"Find care near you" queries real hospitals by GPS through the API's provider-
+directory adapters (`apps/api/src/nearby/`). The key is **server-side only**:
+
+1. In Google Cloud, enable **Places API (New)** + billing, create an API key.
+2. Put it in `apps/api/.env`: `GOOGLE_MAPS_API_KEY=...` and restart the API.
+3. Confirm: `curl "http://localhost:3001/api/nearby/sources"` lists `google_places`.
+
+Until a key is set, the endpoint returns `configured:false` and the UI shows a
+clear "not configured" message — nothing breaks. Booking always runs on the
+seeded VitalsGo pilot hospitals, never on these external listings. An
+ABDM/Eka Care adapter is scaffolded at `apps/api/src/nearby/eka-care.adapter.ts`
+(inert until `EKA_API_BASE_URL`/`EKA_CLIENT_ID`/`EKA_CLIENT_SECRET` are set and
+the request is implemented).
+
+> The old DoctorsAPI integration and its `DOCTORS_API_KEY` in
+> `apps/traveler-web/.env.local` are no longer used — remove that line, and
+> rotate the key if it was ever shared.
 
 ## 6. Staff portal accounts (seeded)
 
