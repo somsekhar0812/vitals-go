@@ -6,6 +6,9 @@ inventory; these statuses describe only what is present in this traveler UI.
 
 ## Status key
 
+- **Integrated — synthetic data:** the screen calls the real VitalsGo API and
+  reflects persisted records. The underlying records are clearly-labelled
+  synthetic fixtures and are never provider-confirmed.
 - **Implemented — demo UI:** the screen/interaction is present, but data and
   outcomes are synthetic and are not backed by a service.
 - **Partial — demo UI:** some of the screen is present; the missing scope is
@@ -14,12 +17,19 @@ inventory; these statuses describe only what is present in this traveler UI.
   the requested operation is not performed.
 - **Not implemented:** there is no matching traveler screen yet.
 
-No auth, profile, provider, appointment, medical-document, consent,
-accommodation, notification, support, or review API calls are made. The
-synthetic adapter in `lib/demo-api.ts` references only routes in
-`docs/API-CONTRACTS.md`; it does not invent or request endpoints. A demo success
+**Live slice (calls the real API):** account auth and profile, the support
+ticket flow, and the **discovery → booking vertical slice** — `explore`
+(pilot hospital list), `hospital-details`, `doctor-profile`, `slots`,
+`appointment-details`, `booking-review`, `booking-confirmation`, and
+`journey` (My Journey). These call the NestJS API (proxied through Next's
+`/api` rewrite) and persist records in PostgreSQL. Appointments are created
+with an `Idempotency-Key` and reported as `confirmationStatus: not_confirmed`.
+
+The remaining screens (Medical Locker, consent/share, accommodation,
+notifications, privacy/security, feedback, trip) still use the synthetic
+`lib/demo-api.ts` adapter and perform no API calls. A demo success on those
 must not be read as a real service response, booking, payment, upload, consent,
-notification, ticket, review, sign-out, or deletion.
+notification, review, or deletion.
 
 ## Fifteen primary route groups
 
@@ -54,15 +64,15 @@ Explore, My Journey, Medical Locker and Profile.
 | 2 | Register/sign in | 2 | **Partial — demo UI.** Email/password sign-in and registration mode with validation; no OTP or auth API. Password recovery clearly reports that it is unavailable. Credentials are not sent or stored. |
 | 3 | Personal profile setup | 3 | **Implemented — demo UI.** First-run sample form has required name and optional profile details; values are not saved or sent. |
 | 4 | Home dashboard | 4 | **Partial — demo UI.** Responsive dashboard and discovery shortcuts use fixed sample content; no server loading, account-specific empty state, or data error. |
-| 5 | Search hospitals/doctors | 5 | **Partial — demo UI.** Text search matches synthetic hospital and doctor names/specialties. Advanced filters are explicitly unavailable; no API search or live loading. |
-| 6 | Hospital results | 5 | **Partial — demo UI.** Synthetic results and no-match state are present; filters/sort, pagination, and provider-backed result/error states are not. |
-| 7 | Hospital details | 6 | **Partial — demo UI.** Synthetic details/services and clinician entry points; no verified provider source, service loading, or unavailable/error response. |
-| 8 | Doctor profile | 7 | **Partial — demo UI.** Synthetic doctor and hospital context; no verified credentials or provider-backed profile states. |
-| 9 | Select appointment date/time | 8 | **Partial — demo UI.** Selectable sample slots and simulated date; no live source/freshness, no-slots response, stale-slot recovery, or server revalidation. |
-| 10 | Appointment details | 8 | **Implemented — demo UI.** A pre-review visit-details form collects the reason for the visit and optional notes; values remain local and are not sent or stored. |
-| 11 | Review/confirm booking | 8 | **Implemented — demo UI.** Review, required fields, pending feedback and transition to a clearly simulated confirmation; no booking request is sent and no slot is reserved. |
-| 12 | Booking confirmation | 9 | **Implemented — demo UI.** Synthetic reference and next step are shown with an explicit simulation notice; neither status nor reference comes from an API. |
-| 13 | My appointments/My Journey | 10 | **Partial — demo UI.** One fixed sample appointment and trip entry point; no account-specific upcoming/pending/past lists, loading, or empty response. |
+| 5 | Search hospitals/doctors | 5 | **Integrated — synthetic data.** Explore loads real pilot hospitals from `GET /api/hospitals` with loading/empty/error states, plus a client-side name/specialty filter. The separate "nearby providers" search uses a server-side DoctorsAPI route. Server-side query filters/pagination are available in the API but not yet surfaced as UI controls. |
+| 6 | Hospital results | 5 | **Integrated — synthetic data.** Real hospital cards are rendered from the API and labelled as synthetic/not-a-real-facility; sort and advanced filters are not yet exposed. |
+| 7 | Hospital details | 6 | **Integrated — synthetic data.** `GET /api/hospitals/:id` for details and `GET /api/hospitals/:id/doctors` for the care team, with loading/empty/error states. |
+| 8 | Doctor profile | 7 | **Integrated — synthetic data.** Real doctor record (name, specialty, qualifications) carried from the hospital's doctor list; drives slot selection. |
+| 9 | Select appointment date/time | 8 | **Integrated — synthetic data.** `GET /api/doctors/:id/slots?date=` with a date picker; shows real times, booked state, no-slots empty state, and error state. The server revalidates the slot at submit. |
+| 10 | Appointment details | 8 | **Integrated — synthetic data.** Collects reason/notes which are sent to the API with the booking request and persisted. |
+| 11 | Review/confirm booking | 8 | **Integrated — synthetic data.** Submits `POST /api/appointments` with an `Idempotency-Key` (duplicate-tap safe); surfaces server validation/conflict errors. Not a provider-confirmed booking. |
+| 12 | Booking confirmation | 9 | **Integrated — synthetic data.** Shows the real `VG-…` reference and the server's not-confirmed message. |
+| 13 | My appointments/My Journey | 10 | **Integrated — synthetic data.** `GET /api/appointments/me` with upcoming/past split, loading/empty/error states, and server-backed cancel; now a bottom-nav destination. |
 | 14 | Medical Locker | 11 | **Partial — demo UI.** Fixed synthetic document metadata and privacy explanation; no patient-owned API list or empty/loading states. |
 | 15 | Upload medical document | 11 | **Unavailable — demo UI.** Add-document action explains protected uploads are unavailable; no file is selected, uploaded, or registered. |
 | 16 | Medical document details | 11 | **Partial — demo UI.** Synthetic metadata and non-sensitive placeholder preview; no authorized record fetch or protected download. |

@@ -1,0 +1,32 @@
+# Local development infrastructure for VitalsGo.
+# Postgres (with PostGIS) and Redis, matching apps/api/.env defaults.
+# Development only — do not use these credentials outside local dev.
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: vitalsgo
+      POSTGRES_PASSWORD: vitalsgo
+      POSTGRES_DB: vitalsgo_api
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - vitalsgo_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vitalsgo -d vitalsgo_api"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  vitalsgo_pgdata:
