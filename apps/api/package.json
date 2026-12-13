@@ -16,6 +16,7 @@
     "db:migrate:dev": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "node prisma/seed.mjs",
+    "db:reset-demo": "node prisma/reset-demo.mjs",
     "db:bootstrap-admin": "node prisma/bootstrap-admin.mjs"
   },
   "dependencies": {

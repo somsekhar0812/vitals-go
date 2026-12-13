@@ -384,6 +384,19 @@ async function main() {
     staffCount += 1;
   }
 
+  // Golden-path traveler account for demos (idempotent). Password documented
+  // in docs/RUNBOOK.md. Synthetic account only.
+  const demoTraveler = await prisma.user.upsert({
+    where: { email: "demo@vitalsgo.test" },
+    update: { passwordHash: hashPassword("DemoTraveler123"), status: "ACTIVE", platformRole: "TRAVELER" },
+    create: { email: "demo@vitalsgo.test", passwordHash: hashPassword("DemoTraveler123"), status: "ACTIVE", platformRole: "TRAVELER" },
+  });
+  await prisma.travelerProfile.upsert({
+    where: { userId: demoTraveler.id },
+    update: { fullName: "Demo Traveler" },
+    create: { userId: demoTraveler.id, fullName: "Demo Traveler", language: "en" },
+  });
+
   console.log(
     `Done. Synthetic fixtures ready: ${hospitals.length} hospitals, ${doctorCount} doctors, ` +
       `${specialties.length} specialties, up to ${slotCount} slots (next ${SLOT_DAYS_AHEAD} days), ` +
