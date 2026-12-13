@@ -175,7 +175,8 @@ export default function TravelerApp() {
     getAccessToken: () => localStorage.getItem("vitalsgo.accessToken") ?? undefined,
   }), []);
   const [demoDates, setDemoDates] = useState<DemoDates | null>(null);
-  const [screen, setScreen] = useState<Screen>("welcome");
+  const [screen, setScreen] = useState<Screen>("home");
+  const [pendingScreen, setPendingScreen] = useState<Screen | null>(null);
   const [tab, setTab] = useState<Tab>("Home");
   const [history, setHistory] = useState<Screen[]>([]);
   const [status, setStatus] = useState<FormStatus>("idle");
@@ -286,6 +287,14 @@ export default function TravelerApp() {
     setStatus("idle");
     go(next);
   };
+  // Guests may browse freely; personal screens and booking require sign-in.
+  const requireAuth = (target: Screen) => {
+    if (signedIn) { go(target); return; }
+    setPendingScreen(target);
+    setAuthMode("signin");
+    setAccountError("");
+    go("auth");
+  };
   const submit = (event: React.FormEvent<HTMLFormElement>, destination?: Screen) => {
     event.preventDefault();
     setStatus("loading");
@@ -324,7 +333,9 @@ export default function TravelerApp() {
       setProfileData(await api.me.get());
       setSignedIn(true);
       setStatus("success");
-      go(authMode === "register" ? "profile-setup" : "home");
+      const dest = pendingScreen ?? (authMode === "register" ? "profile-setup" : "home");
+      setPendingScreen(null);
+      go(dest);
     } catch (error) {
       setStatus("error");
       setAccountError(error instanceof ApiClientError
@@ -542,6 +553,7 @@ export default function TravelerApp() {
   const confirmPilotBooking = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedApiDoctor || !selectedSlotId) return;
+    if (!signedIn) { requireAuth("booking-review"); return; }
     setStatus("loading");
     setBookingError("");
     try {
@@ -641,6 +653,7 @@ export default function TravelerApp() {
   const confirmStayBooking = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedApiStay) return;
+    if (!signedIn) { requireAuth("stay-reservation"); return; }
     setStatus("loading");
     setStayBookingError("");
     try {
@@ -726,18 +739,18 @@ export default function TravelerApp() {
 
   const topbar = (
     <header className="topbar">
-      <button className="brand" onClick={() => go(signedIn ? "home" : "welcome")} aria-label="VitalsGo home">
+      <button className="brand" onClick={() => go("home")} aria-label="VitalsGo home">
         <span className="brand-mark"><Icon name="cross" size={22} /></span>
         <span>vitals<span className="brand-go">go</span></span>
       </button>
       {signedIn && <div className="topbar-right"><button className="icon-button" aria-label="Notifications" onClick={() => openSecondary("notifications")}><Icon name="bell" /></button><button className="avatar" onClick={() => go("profile")} aria-label="Open profile">{demoProfileName.trim().charAt(0).toUpperCase()}</button></div>}
-      {!signedIn && <span className="topbar-caption">Care, wherever life takes you</span>}
+      {!signedIn && <button className="button button-secondary topbar-signin" onClick={() => { setAuthMode("signin"); setAccountError(""); go("auth"); }}>Sign in</button>}
     </header>
   );
 
   const navigation = (
     <nav className="bottom-nav" aria-label="Main navigation">
-      {tabs.map(item => <button key={item.name} className={`nav-item ${tab === item.name ? "active" : ""}`} onClick={() => go(({ Home: "home", Explore: "explore", "My Journey": "journey", "Medical Locker": "locker", Profile: "profile" } as const)[item.name])} aria-label={item.name} title={item.name} aria-current={tab === item.name ? "page" : undefined}>
+      {tabs.map(item => <button key={item.name} className={`nav-item ${tab === item.name ? "active" : ""}`} onClick={() => { const target = ({ Home: "home", Explore: "explore", "My Journey": "journey", "Medical Locker": "locker", Profile: "profile" } as const)[item.name]; if (target === "home" || target === "explore") go(target); else requireAuth(target); }} aria-label={item.name} title={item.name} aria-current={tab === item.name ? "page" : undefined}>
         <Icon name={item.icon} size={22} />
       </button>)}
     </nav>
@@ -901,7 +914,7 @@ export default function TravelerApp() {
     }
     case "booking-review": {
       const slotTime = slots.find(s => s.id === selectedSlotId);
-      content = <main className="main-content narrow">{pageHeader("Review your visit", "Please check the details before submitting your request.")}<div className="summary-card"><div className="summary-icon"><Icon name="calendar" /></div><div><span className="eyebrow">PILOT REQUEST · NOT PROVIDER-CONFIRMED</span><h2>{selectedApiDoctor?.name ?? "Doctor"}</h2><p>{selectedApiDoctor?.specialty ?? "General"}</p><div className="summary-line">{formatPilotDate(slotDate)} <span>·</span> {slotTime ? `${slotTime.startTime}–${slotTime.endTime}` : "—"}</div><div className="summary-line">{selectedApiHospital?.name ?? "Pilot hospital"}</div><div className="summary-line">Reason: {visitReason}</div>{visitNotes.trim() && <div className="summary-line">Additional notes: {visitNotes}</div>}</div></div><form onSubmit={confirmPilotBooking} className="stack-form"><label className="checkbox-line"><input type="checkbox" required /> I understand this is a synthetic request and the provider has not confirmed any appointment.</label><StatusNote status={status} success="Submitting your request…" error={bookingError || "Your request could not be submitted."} /><Button type="submit" disabled={status === "loading" || !selectedSlotId}>{status === "loading" ? "Submitting…" : "Submit request"}</Button></form><p className="fine-print">The slot is revalidated on the server and held against duplicate submissions. This is not a provider-confirmed booking.</p></main>;
+      content = <main className="main-content narrow">{pageHeader("Review your visit", "Please check the details before submitting your request.")}<div className="summary-card"><div className="summary-icon"><Icon name="calendar" /></div><div><span className="eyebrow">PILOT REQUEST · NOT PROVIDER-CONFIRMED</span><h2>{selectedApiDoctor?.name ?? "Doctor"}</h2><p>{selectedApiDoctor?.specialty ?? "General"}</p><div className="summary-line">{formatPilotDate(slotDate)} <span>·</span> {slotTime ? `${slotTime.startTime}–${slotTime.endTime}` : "—"}</div><div className="summary-line">{selectedApiHospital?.name ?? "Pilot hospital"}</div><div className="summary-line">Reason: {visitReason}</div>{visitNotes.trim() && <div className="summary-line">Additional notes: {visitNotes}</div>}</div></div><form onSubmit={confirmPilotBooking} className="stack-form"><label className="checkbox-line"><input type="checkbox" required /> I understand this is a synthetic request and the provider has not confirmed any appointment.</label><StatusNote status={status} success="Submitting your request…" error={bookingError || "Your request could not be submitted."} /><Button type="submit" disabled={status === "loading" || !selectedSlotId}>{!signedIn ? "Sign in to confirm" : status === "loading" ? "Submitting…" : "Submit request"}</Button></form><p className="fine-print">The slot is revalidated on the server and held against duplicate submissions. This is not a provider-confirmed booking.</p></main>;
       break;
     }
     case "booking-confirmation":
@@ -1013,7 +1026,7 @@ export default function TravelerApp() {
       break;
     case "stay-reservation": {
       const nights = Math.max(0, Math.round((new Date(`${stayCheckOut}T00:00:00Z`).getTime() - new Date(`${stayCheckIn}T00:00:00Z`).getTime()) / 86400000));
-      content = <main className="main-content narrow">{pageHeader("Request your stay", "Send no payment — the property has not confirmed anything.", false)}<div className="summary-card"><div className="summary-icon lilac"><Icon name="home" /></div><div><span className="eyebrow">PILOT PROPERTY · NOT PROVIDER-CONFIRMED</span><h2>{selectedApiStay?.name}</h2><p>{selectedApiStay?.destination}</p><span className="summary-line">{selectedApiStay ? formatPrice(selectedApiStay.indicativePricing) : ""}</span></div></div><form className="stack-form" onSubmit={confirmStayBooking}><label className="field"><span>Check-in</span><select value={stayCheckIn} onChange={e => setStayCheckIn(e.target.value)}>{pilotDateOptions(14).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label><label className="field"><span>Check-out</span><select value={stayCheckOut} onChange={e => setStayCheckOut(e.target.value)}>{pilotDateOptions(14).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label><label className="field"><span>Guests</span><select value={stayGuests} onChange={e => setStayGuests(Number(e.target.value))}>{Array.from({ length: selectedApiStay?.maxGuestsPerRoom ?? 3 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}</option>)}</select></label>{nights > 0 ? <p className="fine-print">{nights} night{nights === 1 ? "" : "s"}.</p> : <p className="status status-error" role="alert">Check-out must be after check-in.</p>}<label className="checkbox-line"><input type="checkbox" required /> I understand this is a synthetic request and the property has not confirmed a booking.</label><StatusNote status={status} success="Submitting your request…" error={stayBookingError || "Your stay request could not be submitted."} /><Button type="submit" disabled={status === "loading" || nights <= 0}>{status === "loading" ? "Submitting…" : "Submit stay request"}</Button></form><p className="fine-print">No payment is taken. The request persists as a synthetic record that stays pending until a property staff member confirms it.</p></main>;
+      content = <main className="main-content narrow">{pageHeader("Request your stay", "Send no payment — the property has not confirmed anything.", false)}<div className="summary-card"><div className="summary-icon lilac"><Icon name="home" /></div><div><span className="eyebrow">PILOT PROPERTY · NOT PROVIDER-CONFIRMED</span><h2>{selectedApiStay?.name}</h2><p>{selectedApiStay?.destination}</p><span className="summary-line">{selectedApiStay ? formatPrice(selectedApiStay.indicativePricing) : ""}</span></div></div><form className="stack-form" onSubmit={confirmStayBooking}><label className="field"><span>Check-in</span><select value={stayCheckIn} onChange={e => setStayCheckIn(e.target.value)}>{pilotDateOptions(14).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label><label className="field"><span>Check-out</span><select value={stayCheckOut} onChange={e => setStayCheckOut(e.target.value)}>{pilotDateOptions(14).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label><label className="field"><span>Guests</span><select value={stayGuests} onChange={e => setStayGuests(Number(e.target.value))}>{Array.from({ length: selectedApiStay?.maxGuestsPerRoom ?? 3 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}</option>)}</select></label>{nights > 0 ? <p className="fine-print">{nights} night{nights === 1 ? "" : "s"}.</p> : <p className="status status-error" role="alert">Check-out must be after check-in.</p>}<label className="checkbox-line"><input type="checkbox" required /> I understand this is a synthetic request and the property has not confirmed a booking.</label><StatusNote status={status} success="Submitting your request…" error={stayBookingError || "Your stay request could not be submitted."} /><Button type="submit" disabled={status === "loading" || nights <= 0}>{!signedIn ? "Sign in to confirm" : status === "loading" ? "Submitting…" : "Submit stay request"}</Button></form><p className="fine-print">No payment is taken. The request persists as a synthetic record that stays pending until a property staff member confirms it.</p></main>;
       break;
     }
     case "stay-confirmation":
@@ -1069,7 +1082,24 @@ export default function TravelerApp() {
     content = <main className="welcome-shell"><div className="welcome-copy"><span className="eyebrow">VITALSGO</span><h1>Care starts<br />with a clear next step.</h1><p>Create an account to find nearby healthcare providers in India and contact VitalsGo support.</p><Button onClick={() => go("onboarding")}>Get started <Icon name="arrow" size={18} /></Button><p className="signin-prompt">Already have an account? <button className="inline-link" onClick={() => { setAuthMode("signin"); go("auth"); }}>Sign in</button></p></div></main>;
   }
   if (screen === "home") {
-    content = <main className="main-content"><section className="hero-home"><div><span className="eyebrow">YOUR ACCOUNT</span><h1>Welcome, {demoProfileName.trim().split(/\s+/)[0] || "there"}.</h1><p>Your profile is ready. Search nearby India-based healthcare listings or reach the support team.</p><Button onClick={() => go("explore")}>Find nearby care <Icon name="arrow" size={18} /></Button></div></section><section className="section-heading"><div><span className="eyebrow">ACCOUNT</span><h2>Manage your journey</h2></div></section><div className="action-grid"><button className="action-card teal-card" onClick={() => go("profile")}>Your profile</button><button className="action-card peach-card" onClick={() => go("ticket")}>Contact support</button></div></main>;
+    const firstName = signedIn ? (demoProfileName.trim().split(/\s+/)[0] || "there") : null;
+    content = <main className="main-content">
+      <section className="hero-home"><div>
+        <span className="eyebrow">{signedIn ? "YOUR CARE JOURNEY" : "CARE, WHEREVER LIFE TAKES YOU"}</span>
+        <h1>{signedIn ? <>Welcome back,<br className="mobile-break" /> {firstName}.</> : <>Find care,<br className="mobile-break" /> wherever you travel.</>}</h1>
+        <p>{signedIn ? "Pick up where you left off, or find care near you." : "Browse hospitals near you, explore doctors and stays — no account needed. Sign in only when you're ready to book."}</p>
+        <Button onClick={() => go("explore")}>Find care near you <Icon name="arrow" size={18} /></Button>
+      </div><div className="hero-art" aria-hidden="true"><div className="hero-sun" /><div className="hero-heart"><Icon name="cross" size={38} /></div><span className="art-spark">✦</span></div></section>
+      <div className="notice-strip"><span className="notice-icon"><Icon name="shield" size={18} /></span><span>{DEMO_NOTICE}</span></div>
+      <div className="section-heading"><div><span className="eyebrow">WHAT YOU CAN DO</span><h2>Everything for your care trip</h2></div></div>
+      <div className="action-grid">
+        <button className="action-card teal-card" onClick={() => go("explore")}><span className="action-icon"><Icon name="search" /></span><span><b>Find hospitals &amp; doctors</b><small>Real hospitals near you + bookable pilot clinics</small></span><Icon name="arrow" size={17} /></button>
+        <button className="action-card lilac-card" onClick={() => go("stay-search")}><span className="action-icon"><Icon name="home" /></span><span><b>Find a place to stay</b><small>Accommodation close to your care</small></span><Icon name="arrow" size={17} /></button>
+        <button className="action-card peach-card" onClick={() => requireAuth("locker")}><span className="action-icon"><Icon name="file" /></span><span><b>Your Medical Locker</b><small>Keep records together &amp; share with control</small></span><Icon name="arrow" size={17} /></button>
+        <button className="action-card teal-card" onClick={() => requireAuth("journey")}><span className="action-icon"><Icon name="calendar" /></span><span><b>My Journey</b><small>Track your appointments &amp; stays</small></span><Icon name="arrow" size={17} /></button>
+      </div>
+      {!signedIn && <section className="upcoming-card"><div className="section-heading compact"><div><span className="eyebrow">NO ACCOUNT NEEDED TO LOOK AROUND</span><h2>Sign in only to book</h2></div></div><p>Explore hospitals, doctors and stays freely. You'll be asked to sign in at the moment you request a booking, so your requests are saved to your account.</p><Button variant="secondary" onClick={() => { setAuthMode("signin"); go("auth"); }}>Sign in or create an account <Icon name="arrow" size={16} /></Button></section>}
+    </main>;
   }
   if (screen === "profile") {
     content = <main className="main-content narrow">{pageHeader("Your profile", "Account details saved to VitalsGo.")}<div className="profile-card"><span className="profile-avatar">{(profileData?.profile?.fullName ?? "T").charAt(0).toUpperCase()}</span><div><h2>{profileData?.profile?.fullName ?? demoProfileName}</h2><p>{profileData?.email ?? demoProfileEmail}</p>{profileData?.phone && <p>{profileData.phone}</p>}<p>Language: {profileData?.profile?.language ?? "en"}</p><p>Account status: {profileData?.status ?? "Active"}</p></div></div><div className="settings-group"><button className="wide-row" onClick={() => go("settings")}><span><b>Edit profile</b><small>Update account and emergency contact details</small></span><Icon name="arrow" /></button><button className="wide-row" onClick={() => go("ticket")}><span><b>Contact support</b><small>Send a request to the VitalsGo support team</small></span><Icon name="arrow" /></button></div><Button variant="text" onClick={() => go("logout")}>Sign out</Button></main>;
@@ -1097,5 +1127,5 @@ export default function TravelerApp() {
     reduceMotion ? "accessibility-reduced-motion" : "",
     highContrast ? "accessibility-high-contrast" : "",
   ].filter(Boolean).join(" ");
-  return <div className={`app-shell ${accessibilityClasses}`}>{topbar}<div className="app-frame">{!isWelcome && !isCore && <button className="screen-back" onClick={back}><Icon name="back" size={16} /> Back</button>}{content}</div>{signedIn && navigation}<footer className="global-disclaimer">Third-party provider listings are not independently verified. VitalsGo is not an emergency service.</footer></div>;
+  return <div className={`app-shell ${accessibilityClasses}`}>{topbar}<div className="app-frame">{!isWelcome && !isCore && <button className="screen-back" onClick={back}><Icon name="back" size={16} /> Back</button>}{content}</div>{!isWelcome && navigation}<footer className="global-disclaimer">Third-party provider listings are not independently verified. VitalsGo is not an emergency service.</footer></div>;
 }
