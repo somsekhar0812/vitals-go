@@ -5,11 +5,24 @@ import { ApiClientError, createApiClient } from "@vitalsgo/api-client";
 import {
   DEMO_NOTICE,
   doctors,
-  documents,
   hospitals,
-  properties,
 } from "@/lib/demo-api";
 import type { Profile } from "@vitalsgo/contracts";
+import {
+  LOCKER_CATEGORIES,
+  loadDocs,
+  saveDocs,
+  loadGrants,
+  saveGrants,
+  newId as newLockerId,
+  formatFileSize,
+  expiryFromDuration,
+  isGrantActive,
+  grantStatusLabel,
+  formatDateTime,
+  type LockerDoc,
+  type LockerGrant,
+} from "@/lib/locker";
 import {
   bookingIdempotencyKey,
   formatDistance,
@@ -48,12 +61,6 @@ type DemoDates = {
   appointmentMonth: string;
   stayRange: string;
   stayRangeShort: string;
-};
-type DemoConsent = {
-  documentId: string;
-  recipient: string;
-  purpose: string;
-  duration: string;
 };
 type NearbySearch = {
   status: "idle" | "loading" | "success" | "error";
@@ -107,6 +114,7 @@ const tabs: { name: Tab; icon: string }[] = [
   { name: "Home", icon: "home" },
   { name: "Explore", icon: "search" },
   { name: "My Journey", icon: "journey" },
+  { name: "Medical Locker", icon: "file" },
   { name: "Profile", icon: "profile" },
 ];
 
@@ -186,8 +194,6 @@ export default function TravelerApp() {
   } | null>(null);
   const [selectedHospital, setSelectedHospital] = useState(hospitals[0]);
   const [selectedDoctor, setSelectedDoctor] = useState(doctors[0]);
-  const [selectedDocument, setSelectedDocument] = useState(documents[0]);
-  const [selectedStay, setSelectedStay] = useState(properties[0]);
   const [selectedSlot, setSelectedSlot] = useState("10:30 AM");
   const [journeyView, setJourneyView] = useState<"upcoming" | "past">("upcoming");
   const [signedIn, setSignedIn] = useState(false);
@@ -198,9 +204,6 @@ export default function TravelerApp() {
   const [supportTicketId, setSupportTicketId] = useState("");
   const [savedHospitals, setSavedHospitals] = useState<Set<string>>(() => new Set());
   const [authMode, setAuthMode] = useState<"signin" | "register">("signin");
-  const [consentActive, setConsentActive] = useState(false);
-  const [demoConsent, setDemoConsent] = useState<DemoConsent>({ documentId: "", recipient: "", purpose: "", duration: "" });
-  const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [visitReason, setVisitReason] = useState("");
   const [visitNotes, setVisitNotes] = useState("");
   const [largeText, setLargeText] = useState(false);
@@ -236,7 +239,12 @@ export default function TravelerApp() {
   const [stayBookingRef, setStayBookingRef] = useState<AccommodationBookingRecord | null>(null);
   const [stayBookingError, setStayBookingError] = useState("");
   const [stayJourney, setStayJourney] = useState<AccommodationBookingRecord[]>([]);
-  const consentActiveForDocument = consentActive && demoConsent.documentId === selectedDocument.id;
+  // Medical Locker (client-side mock; metadata only, no file bytes stored).
+  const [lockerDocs, setLockerDocs] = useState<LockerDoc[]>([]);
+  const [lockerGrants, setLockerGrants] = useState<LockerGrant[]>([]);
+  const [selectedLockerDoc, setSelectedLockerDoc] = useState<LockerDoc | null>(null);
+  const [lockerMsg, setLockerMsg] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setDemoDates(getDemoDates());
@@ -260,6 +268,7 @@ export default function TravelerApp() {
     if (screen === "explore" && pilotStatus === "idle") void loadPilotHospitals();
     if (screen === "journey" && signedIn) { void loadJourney(); void loadStayJourney(); }
     if (screen === "stay-search" && stayStatus === "idle") void loadStays();
+    if (screen === "locker" && lockerDocs.length === 0) { setLockerDocs(loadDocs()); setLockerGrants(loadGrants()); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen, signedIn]);
 
@@ -284,10 +293,6 @@ export default function TravelerApp() {
       setStatus("success");
       if (destination) window.setTimeout(() => {
         if (destination === "home") setSignedIn(true);
-        if (destination === "share-revoked") {
-          setConsentActive(true);
-          setConfirmRevoke(false);
-        }
         go(destination);
       }, 650);
     }, 500);
@@ -653,6 +658,63 @@ export default function TravelerApp() {
       setStayBookingError(error instanceof ApiClientError ? error.message : "Your stay request could not be submitted.");
     }
   };
+  const handleLockerUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = ""; // allow re-selecting the same file
+    if (!file) return;
+    const doc: LockerDoc = {
+      id: newLockerId(),
+      name: file.name,
+      category: "Other",
+      sizeLabel: formatFileSize(file.size),
+      addedAt: new Date().toISOString(),
+      note: "Added in this browser (demo).",
+    };
+    setLockerDocs(prev => { const next = [doc, ...prev]; saveDocs(next); return next; });
+    setLockerMsg(`Added "${file.name}" to your demo locker. The file itself is not uploaded or stored on any server.`);
+  };
+  const updateDocCategory = (docId: string, category: string) => {
+    setLockerDocs(prev => {
+      const next = prev.map(d => (d.id === docId ? { ...d, category } : d));
+      saveDocs(next);
+      return next;
+    });
+    setSelectedLockerDoc(prev => (prev && prev.id === docId ? { ...prev, category } : prev));
+  };
+  const removeLockerDoc = (docId: string) => {
+    setLockerDocs(prev => { const next = prev.filter(d => d.id !== docId); saveDocs(next); return next; });
+    setLockerGrants(prev => { const next = prev.filter(g => g.documentId !== docId); saveGrants(next); return next; });
+    setLockerMsg("Removed from your demo locker.");
+    go("locker");
+  };
+  const createGrant = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedLockerDoc) return;
+    const values = new FormData(event.currentTarget);
+    const recipient = String(values.get("recipient") ?? "").trim();
+    const purpose = String(values.get("purpose") ?? "");
+    const duration = String(values.get("duration") ?? "7 days");
+    if (!recipient) return;
+    const grant: LockerGrant = {
+      id: newLockerId(),
+      documentId: selectedLockerDoc.id,
+      recipient,
+      purpose,
+      createdAt: new Date().toISOString(),
+      expiresAt: expiryFromDuration(duration),
+    };
+    setLockerGrants(prev => { const next = [grant, ...prev]; saveGrants(next); return next; });
+    setLockerMsg(`Shared "${selectedLockerDoc.name}" with ${recipient} until ${formatDateTime(grant.expiresAt)}. This is a demo grant — no document actually leaves your browser.`);
+    go("document-detail");
+  };
+  const revokeGrant = (grantId: string) => {
+    setLockerGrants(prev => {
+      const next = prev.map(g => (g.id === grantId ? { ...g, revokedAt: new Date().toISOString() } : g));
+      saveGrants(next);
+      return next;
+    });
+    setLockerMsg("Access revoked. VitalsGo would stop future access, but cannot recall copies already downloaded.");
+  };
   const startApp = () => { setAuthMode("register"); go("auth"); };
   const back = () => {
     const target = history.at(-1);
@@ -707,7 +769,6 @@ export default function TravelerApp() {
 
   const matchingHospitals = hospitals.filter(h => `${h.name} ${h.specialty}`.toLowerCase().includes(careSearch.toLowerCase()));
   const matchingDoctors = careSearch.trim() ? doctors.filter(d => `${d.name} ${d.specialty}`.toLowerCase().includes(careSearch.toLowerCase())) : [];
-  const matchingStays = properties.filter(p => `${p.name} ${p.location}`.toLowerCase().includes(staySearch.toLowerCase()));
 
   let content: React.ReactNode;
   switch (screen) {
@@ -878,18 +939,49 @@ export default function TravelerApp() {
     case "appointment-detail":
       content = <main className="main-content narrow">{pageHeader("Appointment details", "A sample booking request for preview only.")}<div className="info-card"><span className="eyebrow">SIMULATED REQUEST</span><h2>{selectedDoctor.name}</h2><p>{selectedDoctor.specialty} at {selectedHospital.name}</p><hr /><p><Icon name="calendar" size={16} /> {demoDates?.appointmentLong ?? "Sample appointment date"} · {selectedSlot}</p><p>Reference: VG-DEMO-1842</p><div className="notice-strip">This is not an actual confirmed visit. Contact a provider directly for real care.</div></div><Button variant="secondary" onClick={() => go("journey")}>Back to My Journey</Button></main>;
       break;
-    case "locker":
-      content = <main className="main-content">{pageHeader("Medical Locker", "Your health documents, together and in your control.")}<div className="locker-banner"><span className="locker-shield"><Icon name="lock" size={24} /></span><div><b>Private by design</b><p>Only you can choose whether to share a record.</p></div><button className="inline-link" onClick={() => go("privacy")}>Learn more</button></div><div className="section-heading"><div><span className="eyebrow">YOUR DOCUMENTS</span><h2>Recent records <span className="count-badge">{documents.length}</span></h2></div><button className="upload-button" onClick={() => setStatus("error")}><Icon name="plus" size={17} /> Add document</button></div><div className="document-list">{documents.map(doc => <button className="document-row" key={doc.id} onClick={() => { setSelectedDocument(doc); go("document-detail"); }}><span className={`doc-icon ${doc.icon}`}><Icon name="file" /></span><span className="document-info"><b>{doc.name}</b><small>{doc.detail}</small></span><span className="document-more">•••</span></button>)}</div><StatusNote status={status} success="" error="Protected uploads are unavailable in this demo. No file was uploaded." /><p className="fine-print">These records are synthetic examples. No actual patient records are stored here.</p></main>;
+    case "locker": {
+      const activeCount = (docId: string) => lockerGrants.filter(g => g.documentId === docId && isGrantActive(g)).length;
+      content = <main className="main-content">{pageHeader("Medical Locker", "Your health documents, together and in your control.")}
+        <div className="locker-banner"><span className="locker-shield"><Icon name="lock" size={24} /></span><div><b>Private by design</b><p>Documents stay on your device in this demo. Only you choose whether to share a record.</p></div><button className="inline-link" onClick={() => go("privacy")}>Learn more</button></div>
+        <div className="section-heading"><div><span className="eyebrow">YOUR DOCUMENTS</span><h2>Records <span className="count-badge">{lockerDocs.length}</span></h2></div><button className="upload-button" onClick={() => fileInputRef.current?.click()}><Icon name="plus" size={17} /> Add document</button></div>
+        <input ref={fileInputRef} type="file" hidden onChange={handleLockerUpload} aria-hidden="true" />
+        {lockerMsg && <p className="status status-success" role="status">{lockerMsg}</p>}
+        <div className="document-list">{lockerDocs.map(doc => { const active = activeCount(doc.id); return <button className="document-row" key={doc.id} onClick={() => { setSelectedLockerDoc(doc); setLockerMsg(""); go("document-detail"); }}><span className="doc-icon teal"><Icon name="file" /></span><span className="document-info"><b>{doc.name}</b><small>{doc.category} · {doc.sizeLabel}{active > 0 ? ` · shared with ${active}` : ""}</small></span><Icon name="arrow" size={16} /></button>; })}</div>
+        {lockerDocs.length === 0 && <div className="empty-state"><span className="empty-icon"><Icon name="file" size={24} /></span><h3>No documents yet</h3><p>Add a document to get started.</p></div>}
+        <p className="fine-print">Demo locker: files are not uploaded or stored on a server — only lightweight details live in this browser. Avoid adding real sensitive documents.</p>
+      </main>;
       break;
-    case "document-detail":
-      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("locker")}><Icon name="back" size={16} /> Medical Locker</button>{pageHeader(selectedDocument.name, selectedDocument.detail)}<div className="document-preview"><span className="doc-icon large-doc"><Icon name="file" size={31} /></span><b>{selectedDocument.name}</b><small>{selectedDocument.size} · Synthetic sample record</small><span className="preview-page"><Icon name="file" size={55} /><span>Sample document preview</span><small>No patient information</small></span></div><div className="section-heading"><h2>Access & sharing</h2></div><div className="info-card"><span className="row-icon teal"><Icon name="lock" /></span><div><b>{consentActiveForDocument ? "Sample consent active" : "Only you have access"}</b><p>{consentActiveForDocument ? "A simulated recipient permission is active only in this browser preview." : "No recipients have access to this sample record."}</p></div></div>{consentActiveForDocument && <Button variant="secondary" onClick={() => go("share-revoked")}>Manage sample access</Button>}<Button onClick={() => go("share")}>Share with a provider <Icon name="arrow" size={18} /></Button></main>;
+    }
+    case "document-detail": {
+      const doc = selectedLockerDoc;
+      const grants = doc ? lockerGrants.filter(g => g.documentId === doc.id) : [];
+      const active = grants.filter(g => isGrantActive(g));
+      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("locker")}><Icon name="back" size={16} /> Medical Locker</button>{pageHeader(doc?.name ?? "Document", `${doc?.category ?? ""} · ${doc?.sizeLabel ?? ""}`, false)}
+        {lockerMsg && <p className="status status-success" role="status">{lockerMsg}</p>}
+        <div className="document-preview"><span className="doc-icon large-doc"><Icon name="file" size={31} /></span><b>{doc?.name}</b><small>Added {doc ? formatDateTime(doc.addedAt) : ""}</small><span className="preview-page"><Icon name="file" size={55} /><span>Preview not available in the demo</span><small>The file is not stored on a server</small></span></div>
+        <label className="field"><span>Category</span><select value={doc?.category ?? "Other"} onChange={e => doc && updateDocCategory(doc.id, e.target.value)}>{LOCKER_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}</select></label>
+        <div className="section-heading"><h2>Access & sharing</h2></div>
+        {active.length === 0 ? <div className="info-card"><span className="row-icon teal"><Icon name="lock" /></span><div><b>Only you have access</b><p>No active recipients for this record.</p></div></div>
+          : active.map(g => <div className="info-card" key={g.id}><span className="row-icon teal"><Icon name="shield" /></span><div style={{ flex: 1 }}><b>{g.recipient}</b><p>{g.purpose || "Access granted"} · expires {formatDateTime(g.expiresAt)}</p></div><Button variant="danger" onClick={() => revokeGrant(g.id)}>Revoke</Button></div>)}
+        <Button onClick={() => { setLockerMsg(""); go("share"); }}>Share with a provider <Icon name="arrow" size={18} /></Button>
+        {grants.length > active.length && <Button variant="secondary" onClick={() => go("share-revoked")}>View sharing history</Button>}
+        <button className="inline-link danger-link" onClick={() => doc && removeLockerDoc(doc.id)}>Remove from locker</button>
+      </main>;
       break;
+    }
     case "share":
-      content = <main className="main-content narrow">{pageHeader("Share a record", "Choose who can access this document.")}<div className="consent-callout"><Icon name="shield" /><div><b>Your permission matters</b><p>Grant access to a named recipient for a limited purpose. You can revoke access at any time.</p></div></div><form onSubmit={event => { const values = new FormData(event.currentTarget); setDemoConsent({ documentId: selectedDocument.id, recipient: String(values.get("recipient") ?? "").trim(), purpose: String(values.get("purpose") ?? ""), duration: String(values.get("duration") ?? "") }); submit(event, "share-revoked"); }} className="stack-form"><label className="field"><span>Recipient or care provider <span className="required">*</span></span><input name="recipient" type="text" placeholder="Enter provider name" required pattern=".*\\S.*" title="Enter at least one non-space character." maxLength={120} /></label><label className="field"><span>Purpose of access</span><select name="purpose" required defaultValue=""><option value="" disabled>Select a purpose</option><option>Appointment preparation</option><option>Care coordination</option><option>Second opinion</option></select></label><label className="field"><span>Access ends</span><select name="duration" defaultValue="7 days"><option>24 hours</option><option>7 days</option><option>30 days</option></select></label><label className="checkbox-line"><input type="checkbox" required /> I consent to share this record with the recipient above.</label><StatusNote status={status} success="Sample access recorded in this browser only. No document was shared." /><Button type="submit" disabled={status === "loading"}>{status === "loading" ? "Saving permission…" : "Grant demo access"}</Button></form><p className="fine-print">No record is actually shared. VitalsGo cannot delete copies already lawfully downloaded.</p></main>;
+      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("document-detail")}><Icon name="back" size={16} /> Document</button>{pageHeader("Share a record", `Grant access to "${selectedLockerDoc?.name ?? "this record"}".`, false)}<div className="consent-callout"><Icon name="shield" /><div><b>Your permission matters</b><p>Grant access to a named recipient for a limited purpose and time. You can revoke any time.</p></div></div><form onSubmit={createGrant} className="stack-form"><label className="field"><span>Recipient or care provider <span className="required">*</span></span><input name="recipient" type="text" placeholder="e.g. Dr. Asha Rao, Harborview" required pattern={".*\\S.*"} title="Enter at least one non-space character." maxLength={120} /></label><label className="field"><span>Purpose of access</span><select name="purpose" required defaultValue=""><option value="" disabled>Select a purpose</option><option>Appointment preparation</option><option>Care coordination</option><option>Second opinion</option></select></label><label className="field"><span>Access ends</span><select name="duration" defaultValue="7 days"><option>24 hours</option><option>7 days</option><option>30 days</option></select></label><label className="checkbox-line"><input type="checkbox" required /> I consent to share this record with the recipient above.</label><Button type="submit">Grant access <Icon name="arrow" size={18} /></Button></form><p className="fine-print">Demo grant only — the document does not leave your browser. In production, revoking stops future VitalsGo access but cannot recall copies already downloaded.</p></main>;
       break;
-    case "share-revoked":
-      content = <main className="main-content narrow">{pageHeader("Manage sharing", "Your permission stays in your hands.")}<div className="consent-callout"><Icon name="shield" /><div><b>{consentActiveForDocument ? "Sample consent is active in this preview" : "Sample consent is revoked in this preview"}</b><p>No actual document has been shared. This status exists only in your browser session.</p></div></div><div className="info-card"><span className="eyebrow">SAMPLE RECIPIENT ACCESS</span><h2>{demoConsent.recipient} · {selectedDocument.name}</h2><p>Purpose: {demoConsent.purpose} · Duration: {demoConsent.duration}</p><p>Status: {consentActiveForDocument ? "Simulated access" : "Simulated revocation"}</p></div>{confirmRevoke ? <div className="revoke-confirm" role="alertdialog" aria-labelledby="revoke-title"><h3 id="revoke-title">Revoke sample access?</h3><p>This preview will change the sample status only. No real permission exists.</p><div><Button variant="danger" onClick={() => { setConsentActive(false); setConfirmRevoke(false); setStatus("success"); }}>Confirm demo revoke</Button><Button variant="secondary" onClick={() => setConfirmRevoke(false)}>Keep sample access</Button></div></div> : consentActiveForDocument ? <Button variant="danger" onClick={() => setConfirmRevoke(true)}>Revoke sample access</Button> : <Button variant="secondary" onClick={() => go("share")}>Grant another demo consent</Button>}<StatusNote status={status} success="Sample access marked revoked. No real consent changed." /><p className="fine-print">Revocation of real VitalsGo access would stop future access through VitalsGo, but cannot guarantee deletion of copies already lawfully downloaded by a recipient.</p><Button variant="text" onClick={() => go("document-detail")}>Return to document</Button></main>;
+    case "share-revoked": {
+      const doc = selectedLockerDoc;
+      const grants = doc ? lockerGrants.filter(g => g.documentId === doc.id) : [];
+      content = <main className="main-content narrow"><button className="back-link" onClick={() => go("document-detail")}><Icon name="back" size={16} /> Document</button>{pageHeader("Sharing history", `Access grants for "${doc?.name ?? "this record"}".`, false)}
+        {grants.length === 0 ? <div className="empty-state"><h3>No grants yet</h3><p>Share this record to create a grant.</p></div>
+          : grants.map(g => { const label = grantStatusLabel(g); return <div className="info-card" key={g.id}><span className={`row-icon ${label === "Active" ? "teal" : "lilac"}`}><Icon name="shield" /></span><div style={{ flex: 1 }}><b>{g.recipient} · {label}</b><p>{g.purpose || "Access"} · granted {formatDateTime(g.createdAt)} · {label === "Revoked" ? `revoked ${formatDateTime(g.revokedAt!)}` : `expires ${formatDateTime(g.expiresAt)}`}</p></div>{label === "Active" && <Button variant="danger" onClick={() => revokeGrant(g.id)}>Revoke</Button>}</div>; })}
+        <p className="fine-print">Revoking stops future VitalsGo access. It cannot guarantee deletion of copies a recipient already downloaded.</p>
+      </main>;
       break;
+    }
     case "trip":
       content = <main className="main-content">{pageHeader("Trip overview", "A calm place for the details around your care.")}<div className="trip-card"><span className="eyebrow">YOUR SAMPLE TRIP</span><h2>Bengaluru care visit</h2><p><Icon name="calendar" size={16} /> {demoDates?.stayRange ?? "Sample stay dates"} · Dates are a demo</p><div className="trip-progress"><span className="done"><Icon name="check" size={14} /></span><i /><span className="current">2</span><i /><span>3</span></div><div className="trip-steps"><span>Plan care</span><span>Arrange your stay</span><span>Get ready</span></div></div><div className="section-heading"><h2>Your trip checklist</h2><span className="demo-tag">Sample</span></div><button className="checklist-row" onClick={() => go("appointment-detail")}><span className="checkmark"><Icon name="check" size={15} /></span><span><b>Care appointment</b><small>Sample request with {selectedDoctor.name}</small></span><Icon name="arrow" size={16} /></button><button className="checklist-row" onClick={() => go("stay-search")}><span className="checkmark empty-check" /><span><b>Choose a nearby stay</b><small>Compare synthetic properties</small></span><Icon name="arrow" size={16} /></button><button className="checklist-row" onClick={() => go("locker")}><span className="checkmark empty-check" /><span><b>Gather your records</b><small>Check your Medical Locker</small></span><Icon name="arrow" size={16} /></button><Button variant="secondary" onClick={() => go("stay-search")}>Explore accommodation <Icon name="arrow" size={18} /></Button><p className="fine-print">Trip information is sample content. No travel or accommodation is booked.</p></main>;
       break;
@@ -992,12 +1084,12 @@ export default function TravelerApp() {
   if (screen === "privacy") {
     content = <main className="main-content narrow">{pageHeader("Your privacy", "Account and support information is protected by authenticated API access.")}<div className="privacy-content"><p>Nearby hospital search uses your location only after you choose to search. VitalsGo sends the coordinates to the VitalsGo API, which queries Google Places server-side to find hospitals within 7.5 km. Your location is never sent to third parties from your browser.</p><p>Nearby listings are third-party data and are not independently verified. Do not rely on this app for emergency care.</p></div></main>;
   }
-  const liveScreens = new Set(["welcome", "onboarding", "auth", "profile-setup", "home", "explore", "hospital-results", "hospital-details", "doctor-profile", "slots", "appointment-details", "booking-review", "booking-confirmation", "reschedule", "journey", "stay-search", "stay-detail", "stay-reservation", "stay-confirmation", "profile", "settings", "help", "ticket", "ticket-detail", "privacy", "emergency", "logout"]);
+  const liveScreens = new Set(["welcome", "onboarding", "auth", "profile-setup", "home", "explore", "hospital-results", "hospital-details", "doctor-profile", "slots", "appointment-details", "booking-review", "booking-confirmation", "reschedule", "journey", "stay-search", "stay-detail", "stay-reservation", "stay-confirmation", "locker", "document-detail", "share", "share-revoked", "profile", "settings", "help", "ticket", "ticket-detail", "privacy", "emergency", "logout"]);
   if (!liveScreens.has(screen)) {
     content = <main className="main-content narrow">{pageHeader("Not available yet", "This workflow is not connected to a live VitalsGo service. No sample records are shown.")}<Button variant="secondary" onClick={() => go("home")}>Return home</Button></main>;
   }
 
-  const isCore = ["home", "explore", "hospital-results", "journey", "profile"].includes(screen);
+  const isCore = ["home", "explore", "hospital-results", "journey", "locker", "profile"].includes(screen);
   const isWelcome = ["welcome", "onboarding", "auth"].includes(screen);
   const accessibilityClasses = [
     isWelcome ? "welcome-app" : "",
