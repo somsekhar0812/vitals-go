@@ -6,15 +6,27 @@ import {
 } from "./provider-directory.js";
 
 /**
- * Scaffold for Eka Care's ABDM-pre-certified directory
- * (https://developer.eka.care). Eka wraps ABDM HFR/HPR, so this is the intended
- * path to authoritative Indian facility/professional data.
+ * Eka Care / ABDM adapter (https://developer.eka.care).
  *
- * It stays inert until Eka credentials are configured:
- *   EKA_API_BASE_URL, EKA_CLIENT_ID, EKA_CLIENT_SECRET
- * Implement searchNearby() against Eka's facility search once an account and
- * API contract are in place; the exact endpoint, auth (client-credentials
- * token), and geo-query parameters must be taken from Eka's live docs.
+ * IMPORTANT (verified against Eka's live API docs, 2026-12): Eka's ABDM APIs do
+ * NOT support location/city/pincode discovery, so they CANNOT back searchNearby:
+ *   - HFR facility search is BY FACILITY ID ONLY:
+ *     GET {host}/abdm/nhpr/v1/hfr/search/{hfrId}  (host: https://api.eka.care,
+ *     sandbox https://api.dev.eka.care; header: Authorization: Bearer <JWT>).
+ *     It returns name/type/address/pincode/latitude/longitude for a facility
+ *     whose HFR ID you already know — useful for VERIFICATION/ENRICHMENT, not
+ *     discovery.
+ *   - Doctor list (GET {host}/cdr/v1/doctor/, header `auth`) returns only
+ *     doctors onboarded to YOUR OWN business, not a nationwide directory.
+ *   - Going live needs real onboarding: an HPR ID (Aadhaar OTP), facility
+ *     registration + approval (HFR ID), Eka Bridge linkage, and Eka-issued
+ *     credentials — not self-serve.
+ *
+ * Therefore nearby discovery stays on GooglePlacesAdapter. Keep this adapter
+ * returning [] for searchNearby. Use Eka later for a DIFFERENT purpose — mark a
+ * provider "ABDM-verified" by resolving its HFR ID, ABHA identity, and health-
+ * record interoperability — behind its own service, not this discovery path.
+ * Config (reserved): EKA_API_BASE_URL, EKA_CLIENT_ID, EKA_CLIENT_SECRET.
  */
 @Injectable()
 export class EkaCareAdapter implements ProviderDirectoryAdapter {
