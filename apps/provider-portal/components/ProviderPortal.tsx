@@ -36,20 +36,24 @@ type Doctor = {
   specialty: { name: string } | null;
 };
 
-const pages: Page[] = ["Overview", "Appointments", "Doctors", "Hospital profile"];
-const panelStyle = {
-  background: "#fff",
-  border: "1px solid #e6e9ed",
-  borderRadius: 16,
-  padding: 20,
-  marginBottom: 16,
-} as const;
-const fieldStyle = {
-  display: "grid",
-  gap: 6,
-  marginBottom: 14,
-  maxWidth: 480,
-} as const;
+const pages: { name: Page; glyph: string }[] = [
+  { name: "Overview", glyph: "▦" },
+  { name: "Appointments", glyph: "▤" },
+  { name: "Doctors", glyph: "✚" },
+  { name: "Hospital profile", glyph: "⚙" },
+];
+
+const metricTones = ["aqua", "peach", "lilac", "green"] as const;
+
+function initials(name: string): string {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? "").join("") || "H";
+}
+
+function formatTime(iso: string | null): string {
+  if (!iso) return "Time not scheduled";
+  const d = new Date(iso);
+  return Number.isNaN(d.valueOf()) ? "Time not scheduled" : d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
 
 export default function ProviderPortal() {
   const api = useMemo(() => createApiClient({
@@ -57,6 +61,7 @@ export default function ProviderPortal() {
   }), []);
   const [signedIn, setSignedIn] = useState(false);
   const [page, setPage] = useState<Page>("Overview");
+  const [mobileNav, setMobileNav] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
@@ -133,11 +138,11 @@ export default function ProviderPortal() {
     setError("");
   }
 
-  async function updateAppointment(appointmentId: string, status: string) {
+  async function updateAppointment(id: string, status: string) {
     setError("");
     setMessage("");
     try {
-      await api.provider.updateAppointmentStatus(appointmentId, { status });
+      await api.provider.updateAppointmentStatus(id, { status });
       setMessage("Appointment status saved.");
       await loadWorkspace();
     } catch (reason) {
@@ -168,78 +173,149 @@ export default function ProviderPortal() {
     }
   }
 
-  const field = (label: string, name: string, value: string, type = "text") => (
-    <label key={name} style={fieldStyle}>
-      <span>{label}</span>
-      <input name={name} type={type} defaultValue={value} required={name !== "phone" && name !== "email"} />
-    </label>
-  );
+  function selectPage(next: Page) {
+    setPage(next);
+    setMobileNav(false);
+  }
 
   if (!signedIn) {
     return (
-      <main style={{ maxWidth: 480, margin: "8vh auto", padding: 24 }}>
-        <section style={panelStyle}>
-          <p>VITALSGO · PROVIDER PORTAL</p>
-          <h1>Hospital team sign in</h1>
-          <p>Use an account provisioned for a hospital organization.</p>
-          {error && <p role="alert">{error}</p>}
-          <form onSubmit={signIn}>
-            <label style={fieldStyle}>Work email<input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-            <label style={fieldStyle}>Password<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-            <button type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
+      <main className="signin-page">
+        <section className="signin-panel">
+          <div className="brand signin-brand"><span className="brand-mark">✚</span><span>vitals<span className="brand-accent">go</span></span></div>
+          <span className="demo-label"><span />Provider portal · demo</span>
+          <p className="eyebrow">Hospital team</p>
+          <h1>Sign in to your workspace</h1>
+          <p className="muted">Use an account provisioned for a hospital organization.</p>
+          {error && <div className="preview-warning" role="alert"><strong>Sign-in failed</strong><span>{error}</span></div>}
+          <form className="signin-form" onSubmit={signIn}>
+            <label className="field">Work email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+            <label className="field">Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+            <button className="button primary full" type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
           </form>
+          <p className="signin-foot muted">Staff accounts are provisioned by a VitalsGo administrator.</p>
         </section>
+        <aside className="signin-art">
+          <div className="art-card">
+            <span className="art-cross">✚</span>
+            <p className="eyebrow">Hospital workspace</p>
+            <h2>Manage requests,<br />doctors and profile.</h2>
+            <div className="art-rule"><span /><span /><span /></div>
+          </div>
+          <p className="muted">Synthetic preview — no real patient data.</p>
+        </aside>
       </main>
     );
   }
 
+  const counts = dashboard?.appointmentCounts ?? {};
+  const metrics = [
+    { label: "Doctors", value: dashboard?.doctors ?? 0, note: "Verified at this hospital" },
+    { label: "Requested", value: counts.requested ?? 0, note: "Awaiting your response" },
+    { label: "Confirmed", value: counts.confirmed ?? 0, note: "Upcoming visits" },
+    { label: "Completed", value: counts.completed ?? 0, note: "Past visits" },
+  ];
+
   return (
-    <main style={{ maxWidth: 1100, margin: "0 auto", padding: 24, color: "#20323b" }}>
-      <header style={{ ...panelStyle, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
-        <div><p>VITALSGO · PROVIDER PORTAL</p><h1>{dashboard?.hospital.name ?? "Hospital workspace"}</h1><p>{dashboard?.hospital.city ?? ""}</p></div>
-        <button type="button" onClick={() => void signOut()}>Sign out</button>
-      </header>
-      <nav aria-label="Provider portal" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
-        {pages.map((item) => <button key={item} type="button" aria-current={page === item ? "page" : undefined} onClick={() => setPage(item)}>{item}</button>)}
-        <button type="button" onClick={() => void loadWorkspace()} disabled={loading}>Refresh</button>
+    <div className="portal-shell">
+      <aside className="sidebar">
+        <div className="brand"><span className="brand-mark">✚</span><span>vitals<span className="brand-accent">go</span></span></div>
+        <p className="workspace-label">WORKSPACE</p>
+        <div className="hospital-switcher">
+          <span className="hospital-mini">{initials(dashboard?.hospital.name ?? "Hospital")}</span>
+          <span><strong>{dashboard?.hospital.name ?? "Hospital"}</strong><small>{dashboard?.hospital.city ?? ""}</small></span>
+        </div>
+        <nav className="side-nav" aria-label="Provider sections">
+          <p className="nav-section-label">MANAGE</p>
+          {pages.map((item) => (
+            <button key={item.name} className={`side-link ${page === item.name ? "active" : ""}`} onClick={() => selectPage(item.name)} aria-current={page === item.name ? "page" : undefined}>
+              <span className="nav-glyph">{item.glyph}</span>{item.name}
+              {item.name === "Appointments" && (counts.requested ?? 0) > 0 && <span className="nav-count">{counts.requested}</span>}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="support-card"><span className="support-icon">?</span><span><strong>Need help?</strong><small>VitalsGo partner support</small></span></div>
+          <button className="button secondary full signout-link" onClick={() => void signOut()}>Sign out</button>
+        </div>
+      </aside>
+
+      <div className="main-column">
+        <header className="topbar">
+          <button className="mobile-menu-button" aria-label="Menu" onClick={() => setMobileNav((v) => !v)}>☰</button>
+          <div className="breadcrumbs"><span>{dashboard?.hospital.name ?? "Workspace"}</span><span>›</span><strong>{page}</strong></div>
+          <div className="topbar-actions">
+            <span className="offline-pill"><i />Demo</span>
+            <button className="account-button" onClick={() => selectPage("Hospital profile")}><span className="account-avatar">{initials(dashboard?.hospital.name ?? "H")}</span><span>Hospital staff</span><span>▾</span></button>
+          </div>
+        </header>
+
+        {mobileNav && (
+          <div className="mobile-menu">
+            {pages.map((item) => <button key={item.name} className={page === item.name ? "active" : ""} onClick={() => selectPage(item.name)}><span className="nav-glyph">{item.glyph}</span>{item.name}</button>)}
+          </div>
+        )}
+
+        <main className="page-content">
+          <div className="page-heading">
+            <div><h1>{page}</h1><p className="muted">{page === "Overview" ? "Your hospital workspace at a glance." : page === "Appointments" ? "Respond to traveler appointment requests." : page === "Doctors" ? "Clinicians listed at your hospital." : "Keep your hospital's public details current."}</p></div>
+            <span className="demo-label"><span />Demo data</span>
+          </div>
+
+          {error && <div className="notice-card peach-notice" role="alert"><span className="notice-icon">!</span><div><strong>Something went wrong</strong><p>{error}</p></div></div>}
+          {message && <div className="notice-card" role="status"><span className="notice-icon">✓</span><div><strong>Saved</strong><p>{message}</p></div></div>}
+          {loading && <div className="notice-card" role="status"><span className="notice-icon">…</span><div><strong>Loading</strong><p>Fetching your hospital workspace.</p></div></div>}
+          {!loading && !dashboard && !error && <div className="content-card"><div className="empty-state"><span className="empty-icon">⚕</span><strong>No workspace</strong><span>No hospital organization is associated with this account.</span></div></div>}
+
+          {dashboard && page === "Overview" && <>
+            <div className="metric-grid">
+              {metrics.map((m, i) => <div className="metric-card" key={m.label}><span className={`metric-icon ${metricTones[i % metricTones.length]}`}>●</span><span className="metric-label">{m.label}</span><strong>{m.value}</strong><small>{m.note}</small></div>)}
+            </div>
+            <div className="content-card">
+              <div className="section-heading"><div><h2>Appointment requests</h2><p>Review and respond from the Appointments tab.</p></div><button className="text-button" onClick={() => selectPage("Appointments")}>Open →</button></div>
+              {appointments.length === 0 ? <div className="empty-state"><span className="empty-icon">▤</span><strong>No requests yet</strong><span>Traveler requests will appear here.</span></div>
+                : <div className="table-wrap"><table><thead><tr><th>Reference</th><th>Patient</th><th>When</th><th>Status</th></tr></thead><tbody>{appointments.slice(0, 5).map((a) => <tr key={a.id}><td><strong>{a.reference}</strong></td><td>{a.patientName}<small>{a.doctorName}</small></td><td>{formatTime(a.startsAt)}</td><td><span className={`status-badge ${a.status}`}>{a.status}</span></td></tr>)}</tbody></table></div>}
+            </div>
+          </>}
+
+          {dashboard && page === "Appointments" && <div className="content-card">
+            <div className="section-heading"><div><h2>Appointment requests</h2><p>Synthetic requests from the traveler app.</p></div></div>
+            {appointments.length === 0 ? <div className="empty-state"><span className="empty-icon">▤</span><strong>No requests yet</strong><span>Traveler requests will appear here.</span></div>
+              : <div className="table-wrap"><table><thead><tr><th>Reference</th><th>Patient</th><th>Doctor</th><th>When</th><th>Status</th><th>Update</th></tr></thead><tbody>{appointments.map((a) => <tr key={a.id}><td><strong>{a.reference}</strong></td><td>{a.patientName}</td><td>{a.doctorName}</td><td>{formatTime(a.startsAt)}</td><td><span className={`status-badge ${a.status}`}>{a.status}</span></td><td><select defaultValue="" onChange={(e) => { if (e.target.value) void updateAppointment(a.id, e.target.value); e.target.value = ""; }} aria-label={`Update ${a.reference}`}><option value="" disabled>Choose…</option><option value="CONFIRMED">Confirm</option><option value="REJECTED">Reject</option><option value="CANCELLED">Cancel</option><option value="COMPLETED">Complete</option></select></td></tr>)}</tbody></table></div>}
+          </div>}
+
+          {dashboard && page === "Doctors" && (doctors.length === 0
+            ? <div className="content-card"><div className="empty-state"><span className="empty-icon">✚</span><strong>No doctors listed</strong><span>Doctors for this hospital will appear here.</span></div></div>
+            : <div className="doctor-grid">{doctors.map((d) => <div className="doctor-card" key={d.id}><div className="doctor-card-top"><span className="doctor-avatar large">{initials(d.name)}</span><span className={`status-badge ${d.status.toLowerCase()}`}>{d.status}</span></div><h2>{d.name}</h2><p className="specialty">{d.specialty?.name ?? "Specialty not listed"}</p><p>{d.qualifications ?? "Qualifications not listed"}</p></div>)}</div>)}
+
+          {dashboard && page === "Hospital profile" && hospital && <div className="profile-layout">
+            <section className="content-card profile-summary">
+              <span className="hospital-monogram">{initials(hospital.name)}</span>
+              <p className="eyebrow">Hospital</p>
+              <h2>{hospital.name}</h2>
+              <p className="muted">{hospital.address}, {hospital.city}</p>
+              <span className={`status-badge ${hospital.verificationStatus.toLowerCase()}`}>{hospital.verificationStatus}</span>
+            </section>
+            <form className="form-card" onSubmit={saveHospital}>
+              <h2>Edit profile</h2>
+              <div className="form-grid">
+                <label className="field">Hospital name<input name="name" defaultValue={hospital.name} required /></label>
+                <label className="field">City<input name="city" defaultValue={hospital.city} required /></label>
+                <label className="field full-span">Address<input name="address" defaultValue={hospital.address} required /></label>
+                <label className="field">Phone<input name="phone" defaultValue={hospital.phone ?? ""} /></label>
+                <label className="field">Email<input name="email" type="email" defaultValue={hospital.email ?? ""} /></label>
+              </div>
+              <button className="button primary" type="submit">Save profile</button>
+            </form>
+          </div>}
+        </main>
+
+        <footer className="portal-footer"><span>VitalsGo provider portal · synthetic demo data</span><span>Medical records are not exposed in this workspace.</span></footer>
+      </div>
+
+      <nav className="mobile-bottom-nav" aria-label="Provider sections">
+        {pages.map((item) => <button key={item.name} className={page === item.name ? "active" : ""} onClick={() => selectPage(item.name)}><span>{item.glyph}</span><small>{item.name === "Hospital profile" ? "Profile" : item.name}</small></button>)}
       </nav>
-      {message && <p role="status">{message}</p>}
-      {error && <p role="alert">{error}</p>}
-      {loading && <p role="status">Loading hospital data…</p>}
-      {!loading && !dashboard && !error && <p style={panelStyle}>No hospital workspace is associated with this account.</p>}
-      {dashboard && page === "Overview" && <section style={panelStyle}>
-        <h2>Overview</h2>
-        <p>Doctors: {dashboard.doctors}</p>
-        <h3>Appointments</h3>
-        {Object.keys(dashboard.appointmentCounts).length === 0
-          ? <p>No appointments have been requested.</p>
-          : <ul>{Object.entries(dashboard.appointmentCounts).map(([status, count]) => <li key={status}>{status}: {count}</li>)}</ul>}
-      </section>}
-      {dashboard && page === "Appointments" && <section style={panelStyle}>
-        <h2>Appointments</h2>
-        {appointments.length === 0 ? <p>No appointments have been requested.</p> : appointments.map((item) => <article key={item.id} style={{ borderTop: "1px solid #e6e9ed", padding: "14px 0" }}>
-          <strong>{item.reference}</strong> · {item.patientName}<p>{item.doctorName} · {item.startsAt ? new Date(item.startsAt).toLocaleString() : "Time not scheduled"} · {item.status}</p>
-          <label>Update status <select defaultValue="" onChange={(event) => event.target.value && void updateAppointment(item.id, event.target.value)}>
-            <option value="" disabled>Choose an action</option><option value="CONFIRMED">Confirm</option><option value="REJECTED">Reject</option><option value="CANCELLED">Cancel</option><option value="COMPLETED">Complete</option>
-          </select></label>
-        </article>)}
-      </section>}
-      {dashboard && page === "Doctors" && <section style={panelStyle}>
-        <h2>Doctors</h2>
-        {doctors.length === 0 ? <p>No doctors are listed for this hospital.</p> : <ul>{doctors.map((doctor) => <li key={doctor.id}>{doctor.name} · {doctor.specialty?.name ?? "Specialty not listed"} · {doctor.qualifications ?? "Qualifications not listed"} · {doctor.status}</li>)}</ul>}
-      </section>}
-      {dashboard && page === "Hospital profile" && hospital && <section style={panelStyle}>
-        <h2>Hospital profile</h2><p>Verification: {hospital.verificationStatus}</p>
-        <form onSubmit={saveHospital}>
-          {field("Hospital name", "name", hospital.name)}
-          {field("Address", "address", hospital.address)}
-          {field("City", "city", hospital.city)}
-          {field("Phone", "phone", hospital.phone ?? "")}
-          {field("Email", "email", hospital.email ?? "", "email")}
-          <button type="submit">Save profile</button>
-        </form>
-      </section>}
-      <footer><small>Data is loaded from the VitalsGo API. Medical records are not exposed in this workspace.</small></footer>
-    </main>
+    </div>
   );
 }
