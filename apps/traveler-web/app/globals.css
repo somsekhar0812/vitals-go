@@ -43,6 +43,7 @@ p { color: var(--muted); }
 .topbar-right { display: flex; align-items: center; gap: 13px; }
 .icon-button, .avatar { width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 50%; display: grid; place-items: center; background: var(--surface); cursor: pointer; color: var(--teal); }
 .avatar { background: var(--peach); border: 0; color: #965c42; font-weight: 700; }
+.nearby-map { width: 100%; height: auto; margin: 4px 0 14px; border: 1px solid var(--line); border-radius: 15px; display: block; }
 .notif-button { position: relative; }
 .notif-badge { position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; padding: 0 4px; display: grid; place-items: center; border-radius: 9px; background: #d65b4a; color: #fff; font-size: .66rem; font-weight: 700; line-height: 1; box-shadow: 0 0 0 2px var(--surface); }
 .app-frame { width: min(1080px, calc(100% - 48px)); margin: 0 auto; flex: 1; padding: 42px 0 54px; }

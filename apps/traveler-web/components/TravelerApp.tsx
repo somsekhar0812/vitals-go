@@ -198,6 +198,7 @@ export default function TravelerApp() {
     message: "",
     configured: true,
   });
+  const [nearbyOrigin, setNearbyOrigin] = useState<{ lat: number; lng: number } | null>(null);
   const nearbyCache = useRef<{
     key: string;
     expiresAt: number;
@@ -474,6 +475,7 @@ export default function TravelerApp() {
       try {
         const latitude = position.coords.latitude;
         const longitude = position.coords.longitude;
+        setNearbyOrigin({ lat: latitude, lng: longitude });
         const cacheKey = `${latitude.toFixed(3)},${longitude.toFixed(3)}`;
         const cached = nearbyCache.current;
         const apply = (result: NearbyFacilitiesResponse) => setNearbySearch({
@@ -837,6 +839,11 @@ export default function TravelerApp() {
           {nearbySearch.status === "loading" && <p className="status status-loading" role="status">Looking for hospitals within 7.5 km…</p>}
           {nearbySearch.status === "success" && !nearbySearch.configured && (
             <p className="status status-warning" role="status">{nearbySearch.message}</p>
+          )}
+          {nearbySearch.status === "success" && nearbySearch.configured && nearbyOrigin && nearbySearch.facilities.some(f => f.location) && (
+            <img className="nearby-map" alt="Map of nearby hospitals" loading="lazy"
+              onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+              src={`/api/nearby/staticmap?lat=${nearbyOrigin.lat}&lng=${nearbyOrigin.lng}&markers=${encodeURIComponent(nearbySearch.facilities.filter(f => f.location).map(f => `${f.location!.lat},${f.location!.lng}`).join(";"))}`} />
           )}
           {nearbySearch.status === "success" && nearbySearch.configured && (
             <div className="nearby-results" aria-live="polite">
