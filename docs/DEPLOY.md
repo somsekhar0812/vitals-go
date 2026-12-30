@@ -12,6 +12,9 @@ Each part is hosted separately and can be updated on its own.
 | Database | `apps/api/prisma` | not on Cloudflare | private | `pnpm cloud:database` |
 | Mobile app | `apps/mobile` | app stores | - | Expo, step 7 |
 
+**What is free:** the three websites work on Cloudflare's free plan, and so does
+Neon for testing. **What is not:** the API.
+
 The three websites are plain files on Workers. The API is a normal Node.js
 server, so it runs in a **Cloudflare Container**. Containers need the **Workers
 Paid plan** (from $5 a month; check the
@@ -20,7 +23,7 @@ The way this setup runs containers is marked "beta" by Cloudflare.
 
 **Database:** VitalsGo uses PostgreSQL, which Cloudflare does not host. Its own
 database, D1, is a different type and would mean rewriting the backend. Use a
-PostgreSQL service such as Neon or Supabase, and pick a region close to India.
+PostgreSQL service; step 2 uses Neon.
 
 ## 1. Cloudflare
 
@@ -33,10 +36,18 @@ PostgreSQL service such as Neon or Supabase, and pick a region close to India.
 pnpm cloud:login
 ```
 
-## 2. Database
+## 2. Database: Neon
 
-Create a PostgreSQL project and copy its **direct** connection address (not the
-"pooled" one). It must end with `sslmode=require`.
+The free plan is enough to test with: no card needed, 1 GB of storage, and 100
+compute hours a month. When those hours run out, the database stops until the
+next month, so move to a paid plan before real users
+([current prices](https://neon.com/pricing)).
+
+1. Sign up at [neon.com](https://neon.com) and create a project named `vitalsgo`.
+2. For the region, choose **AWS Asia Pacific (Singapore)**. It is the closest one
+   to India, and it cannot be changed later.
+3. Click **Connect**, turn **Connection pooling off**, and copy the address. It
+   must end with `sslmode=require`; delete anything after that.
 
 ## 3. Live settings
 
