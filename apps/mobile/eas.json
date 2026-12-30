@@ -11,14 +11,14 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://vitalsgo-web.somsekhar0819.workers.dev"
+        "EXPO_PUBLIC_API_URL": "https://homexfashions.com"
       }
     },
     "production": {
       "environment": "production",
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://vitalsgo-web.somsekhar0819.workers.dev"
+        "EXPO_PUBLIC_API_URL": "https://homexfashions.com"
       }
     }
   },

@@ -3,6 +3,9 @@
   "name": "vitalsgo-admin",
   "main": "site-worker.ts",
   "compatibility_date": "2026-12-15",
+  "routes": [{ "pattern": "admin.homexfashions.com", "custom_domain": true }],
+  // Keep the workers.dev address too: installed Android apps may still use it.
+  "workers_dev": true,
   "observability": { "enabled": true },
   "assets": { "directory": "../../apps/admin-portal/.next-static", "binding": "ASSETS", "run_worker_first": true }
   // The API is on Render; its address comes from API_ORIGIN in apps/api/.env.production.

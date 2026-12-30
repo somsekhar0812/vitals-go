@@ -3,6 +3,9 @@
   "name": "vitalsgo-hospital",
   "main": "site-worker.ts",
   "compatibility_date": "2026-12-15",
+  "routes": [{ "pattern": "hospital.homexfashions.com", "custom_domain": true }],
+  // Keep the workers.dev address too: installed Android apps may still use it.
+  "workers_dev": true,
   "observability": { "enabled": true },
   "assets": { "directory": "../../apps/provider-portal/.next-static", "binding": "ASSETS", "run_worker_first": true }
   // The API is on Render; its address comes from API_ORIGIN in apps/api/.env.production.

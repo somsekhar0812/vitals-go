@@ -16,7 +16,7 @@ services:
       - key: PORT
         value: "3001"
       - key: APP_URL
-        value: https://vitalsgo-web.somsekhar0819.workers.dev
+        value: https://homexfashions.com
       - key: DATABASE_URL
         sync: false
       - key: STORAGE_ENDPOINT

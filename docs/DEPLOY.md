@@ -111,9 +111,12 @@ To check it: create an account with your own email, add a hospital and a staff
 login in the admin portal (see the [runbook](RUNBOOK.md#add-a-real-hospital)),
 then book, confirm and cancel a visit from a real phone.
 
-**Your own domain:** for each website, open **Workers & Pages** in Cloudflare,
-choose it, then **Settings, Domains & Routes, Add, Custom domain**. Afterwards,
-change `APP_URL` in `render.yaml` to the new address.
+**Your own domain:** the sites run on `homexfashions.com` (travelers),
+`hospital.homexfashions.com` and `admin.homexfashions.com`. The addresses are in
+`routes` in `infrastructure/cloudflare/*.wrangler.jsonc`, and publishing a site
+connects them. To change the domain, edit those files, `APP_URL` in `render.yaml`
+(used for links in emails) and `apps/mobile/eas.json`, then publish the sites and
+build the app again. The `workers.dev` addresses stay on for apps already installed.
 
 **To undo a website update:** `pnpm --filter @vitalsgo/cloudflare exec wrangler rollback -c web.wrangler.jsonc`
 (or `hospital`, `admin`). On Render, use **Rollback** on an earlier deploy. This

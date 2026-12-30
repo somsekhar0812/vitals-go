@@ -40,7 +40,7 @@ const startingScript = `(() => {
     note = document.createElement("div");
     note.setAttribute("role", "status");
     note.textContent = "VitalsGo is starting. This can take about a minute…";
-    note.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:9999;padding:10px 16px;text-align:center;font:600 14px system-ui;color:#fff;background:#2f7d6b";
+    note.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:9999;padding:10px 16px;text-align:center;font:600 14px system-ui;color:#fff;background:#123B5D";
     document.body.append(note);
   };
   const timer = setTimeout(show, 2500);
@@ -57,7 +57,13 @@ const startingScript = `(() => {
 
 export default {
   async fetch(request, env) {
-    const { pathname } = new URL(request.url);
+    const url = new URL(request.url);
+    const { pathname } = url;
+    // Passwords and records must never travel unencrypted.
+    if (url.protocol === "http:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+      url.protocol = "https:";
+      return Response.redirect(url.href, 308);
+    }
     if (pathname.startsWith("/api/")) return callApi(request, env);
     if (pathname === STARTING_SCRIPT) {
       return new Response(startingScript, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" } });
