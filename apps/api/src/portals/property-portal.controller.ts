@@ -28,6 +28,7 @@ import {
   requireAccommodationScope,
   requireOrganizationRole,
 } from "../auth/staff-access.js";
+import { UuidParamPipe } from "../common/uuid.pipe.js";
 import { PrismaService } from "../database/prisma.service.js";
 
 interface StaffRequest extends Request {
@@ -432,7 +433,7 @@ export class PropertyPortalController {
   @ApiQuery({ name: "propertyId", required: false, type: String })
   async reservation(
     @Req() request: StaffRequest,
-    @Param("reservationId") reservationId: string,
+    @Param("reservationId", UuidParamPipe) reservationId: string,
     @Query("propertyId") requestedId?: string,
   ) {
     const propertyId = requireAccommodationScope(request.user, requestedId);
@@ -465,7 +466,7 @@ export class PropertyPortalController {
   @ApiQuery({ name: "propertyId", required: false, type: String })
   async updateReservationStatus(
     @Req() request: StaffRequest,
-    @Param("reservationId") reservationId: string,
+    @Param("reservationId", UuidParamPipe) reservationId: string,
     @Body() input: unknown,
     @Query("propertyId") requestedId?: string,
   ) {

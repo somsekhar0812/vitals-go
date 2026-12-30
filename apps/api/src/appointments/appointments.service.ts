@@ -226,23 +226,42 @@ export class AppointmentsService {
   async cancel(patientId: string, appointmentId: string) {
     if (!this.isUuid(appointmentId)) throw this.notFound();
     return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT pg_advisory_xact_lock(hashtext(${patientId}))::text AS lock
+      `;
       const appointment = await tx.appointment.findFirst({
         where: { id: appointmentId, travelerId: patientId },
         include: { slot: true },
       });
       if (!appointment) throw this.notFound();
-      if (appointment.status !== "REQUESTED") {
+      if (!this.canTravelerChange(appointment)) {
         throw apiError(
           HttpStatus.CONFLICT,
           "INVALID_STATUS_TRANSITION",
           "This appointment cannot be cancelled.",
         );
       }
+      // Guard on the status we read: hospital staff may be updating it too.
+      const changed = await tx.appointment.updateMany({
+        where: { id: appointment.id, status: appointment.status },
+        data: { status: "CANCELLED" },
+      });
+      if (changed.count !== 1) {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          "APPOINTMENT_CHANGED",
+          "The appointment changed. Refresh and try again.",
+        );
+      }
       const updated = await tx.appointment.update({
         where: { id: appointment.id },
         data: {
-          status: "CANCELLED",
-          events: { create: { eventType: "CANCELLED" } },
+          events: {
+            create: {
+              eventType: "CANCELLED",
+              details: { previousStatus: appointment.status },
+            },
+          },
         },
         include: {
           slot: true,
@@ -283,11 +302,11 @@ export class AppointmentsService {
           include: { slot: true },
         });
         if (!existing) throw this.notFound();
-        if (existing.status !== "REQUESTED") {
+        if (!this.canTravelerChange(existing)) {
           throw apiError(
             HttpStatus.CONFLICT,
             "INVALID_STATUS_TRANSITION",
-            "Only a request that is still pending can be rescheduled.",
+            "This appointment cannot be rescheduled.",
           );
         }
         if (existing.slotId === newSlotId) {
@@ -304,6 +323,7 @@ export class AppointmentsService {
         if (
           !newSlot ||
           newSlot.doctorId !== existing.doctorId ||
+          newSlot.startsAt <= new Date() ||
           this.dateAtHospitalTime(newSlot.startsAt) !== date
         ) {
           throw apiError(
@@ -358,10 +378,16 @@ export class AppointmentsService {
           where: { id: appointmentId },
           data: {
             slotId: newSlotId,
+            // The hospital agreed to the old time only, so it must confirm again.
+            status: "REQUESTED",
             events: {
               create: {
                 eventType: "RESCHEDULED",
-                details: { from: existing.slotId, to: newSlotId },
+                details: {
+                  from: existing.slotId,
+                  to: newSlotId,
+                  previousStatus: existing.status,
+                },
               },
             },
           },
@@ -377,6 +403,19 @@ export class AppointmentsService {
     );
 
     return this.publicAppointment(appointment);
+  }
+
+  /** Travelers may change a pending request, or a confirmed visit that has not started. */
+  private canTravelerChange(appointment: {
+    status: string;
+    slot: { startsAt: Date } | null;
+  }): boolean {
+    if (appointment.status === "REQUESTED") return true;
+    return (
+      appointment.status === "CONFIRMED" &&
+      appointment.slot !== null &&
+      appointment.slot.startsAt > new Date()
+    );
   }
 
   private publicAppointment(appointment: {

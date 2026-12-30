@@ -71,8 +71,8 @@ export function AppointmentDetailScreen() {
         <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/reschedule-flow/[appointmentId]", params: { appointmentId: record.id } })} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>Reschedule appointment</Text></Pressable>
       </> : <Text style={styles.note}>Directions and facility contact actions are available only after the appointment is confirmed.</Text>}
       {canCancelAppointment(record) ? <>
-        <Text style={styles.note}>The service permits cancellation while this request is pending.</Text>
-        <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/cancellation-flow/[appointmentId]", params: { appointmentId: record.id } })} style={[styles.action, styles.destructive]}><Text style={styles.destructiveText}>Cancel appointment request</Text></Pressable>
+        <Text style={styles.note}>The service permits cancellation while this request is pending, or before a confirmed appointment starts.</Text>
+        <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/cancellation-flow/[appointmentId]", params: { appointmentId: record.id } })} style={[styles.action, styles.destructive]}><Text style={styles.destructiveText}>Cancel appointment</Text></Pressable>
       </> : null}
       <Text style={styles.note}>Rescheduling is unavailable through the current appointment service.</Text>
       <Pressable accessibilityRole="button" accessibilityState={{ disabled: loading }} disabled={loading} onPress={refresh} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>Refresh status</Text></Pressable>

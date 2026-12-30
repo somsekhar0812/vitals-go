@@ -53,7 +53,7 @@ export function CancellationFlowScreen() {
 
   const requestConfirmation = () => Alert.alert(
     "Confirm cancellation",
-    "Cancel this appointment request? The service will return the resulting status. No refund or other cancellation terms were supplied.",
+    "Cancel this appointment? The service will return the resulting status. No refund or other cancellation terms were supplied.",
     [
       { text: "Keep appointment", style: "cancel" },
       { text: "Confirm cancellation", style: "destructive", onPress: () => { void cancel(); } }
@@ -73,7 +73,7 @@ export function CancellationFlowScreen() {
         <Text style={styles.label}>Appointment time</Text><Text style={styles.value}>{dateLabel(record.date)} · {record.startTime}–{record.endTime} · {record.timezone}</Text>
       </View>
       {record.source === "synthetic-demo" ? <Text style={styles.notice}>DEMO REQUEST · This is not a provider-confirmed appointment.</Text> : null}
-      <Text style={styles.policy}>Cancellation eligibility: the server allows cancellation only while status is REQUESTED. It provides no cancellation window, fee or refund policy.</Text>
+      <Text style={styles.policy}>Cancellation eligibility: the server allows cancellation of a pending request, or of a confirmed appointment before it starts. It provides no fee or refund policy.</Text>
       <Text style={styles.note}>The cancellation endpoint does not accept a reason. No reason will be collected or sent. Refund eligibility is not supplied.</Text>
       {!canCancel(record) && !result ? <Text accessibilityRole="alert" style={styles.notice}>This appointment is not currently eligible for cancellation according to its server status.</Text> : null}
       {result ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{result}</Text> : null}

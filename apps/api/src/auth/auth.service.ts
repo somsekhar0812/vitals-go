@@ -13,12 +13,16 @@ import {
 import { Prisma } from "@prisma/client";
 import { StaffRole } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service.js";
+import { LoginAttemptLimiter } from "./login-attempt-limiter.js";
 
 const SESSION_LIFETIME_MS = 1000 * 60 * 60 * 24 * 14;
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly loginAttempts: LoginAttemptLimiter,
+  ) {}
 
   async register(input: unknown) {
     const body = this.object(input);
@@ -68,6 +72,7 @@ export class AuthService {
     this.rejectKeys(body, ["email", "password"]);
     const email = this.email(body.email);
     const password = this.password(body.password);
+    this.loginAttempts.begin(email);
     const user = await this.prisma.user.findUnique({
       where: { email },
       select: {
@@ -96,6 +101,7 @@ export class AuthService {
       });
     }
 
+    this.loginAttempts.succeeded(email);
     const session = await this.createSession(user.id);
     return {
       ...session,

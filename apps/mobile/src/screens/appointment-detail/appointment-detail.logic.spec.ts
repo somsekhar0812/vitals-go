@@ -11,6 +11,8 @@ const record = (status: string, source = "provider", confirmationStatus = "confi
 describe("appointment detail eligibility", () => {
   it("offers cancellation only for pending requests", () => {
     expect(canCancelAppointment(record("requested"))).toBe(true);
+    expect(canCancelAppointment(record("confirmed"))).toBe(true);
+    expect(canCancelAppointment(record("completed"))).toBe(false);
     expect(canCancelAppointment(record("cancelled"))).toBe(false);
   });
 

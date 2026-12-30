@@ -10,6 +10,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiOperation,
+  ApiResponse,
   ApiTags,
 } from "@nestjs/swagger";
 import type { Request } from "express";
@@ -63,6 +64,7 @@ export class AuthController {
       },
     },
   })
+  @ApiResponse({ status: 429, description: "Too many failed sign-ins for this email" })
   login(@Body() body: unknown) {
     return this.auth.login(body);
   }

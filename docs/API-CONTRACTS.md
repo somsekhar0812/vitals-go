@@ -46,6 +46,8 @@ in-browser cache is not a request-abuse control.
 - Errors use an explicit status and stable machine-readable `code`, with a safe
   user-facing `message`. Never return private records in error messages.
 - IDs are opaque strings. Client-supplied IDs do not establish authorization.
+  A malformed ID in a route returns 404; a malformed ID filter in a query
+  returns 400 `INVALID_ID`.
 - Availability and prices are shown only when supplied by an authoritative
   source. Simulated development data must be identified as demo/synthetic.
 
@@ -54,7 +56,7 @@ in-browser cache is not a request-abuse control.
 | Method | Route | Purpose |
 | --- | --- | --- |
 | POST | `/api/auth/register` | Create a traveler account |
-| POST | `/api/auth/login` | Authenticate |
+| POST | `/api/auth/login` | Authenticate; after 5 failed sign-ins for an email within 15 minutes, returns 429 `TOO_MANY_LOGIN_ATTEMPTS` until the window ends |
 | POST | `/api/auth/logout` | End the current session |
 | POST | `/api/auth/otp/request` | Request an OTP |
 | POST | `/api/auth/otp/verify` | Verify an OTP |
@@ -78,7 +80,8 @@ in-browser cache is not a request-abuse control.
 | POST | `/api/appointments` | Create a booking request; atomically revalidate slot availability |
 | GET | `/api/appointments/me` | Current traveler's appointments |
 | GET | `/api/appointments/:appointmentId` | Appointment detail |
-| POST | `/api/appointments/:appointmentId/cancel` | Cancel when policy permits |
+| POST | `/api/appointments/:appointmentId/cancel` | Cancel a requested appointment, or a confirmed one before it starts; frees the slot |
+| POST | `/api/appointments/:appointmentId/reschedule` | Move to another future slot with the same doctor, under the same rules as cancel. A confirmed appointment returns to `requested` until the hospital confirms the new time |
 
 The booking operation must revalidate the slot on the server, prevent
 conflicting bookings transactionally, persist the initial status, and return an

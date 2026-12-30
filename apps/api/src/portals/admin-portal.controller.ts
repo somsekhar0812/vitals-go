@@ -26,6 +26,7 @@ import type { Request } from "express";
 import type { AuthenticatedPrincipal } from "../auth/auth.guard.js";
 import { AuthService } from "../auth/auth.service.js";
 import { requirePlatformAdmin } from "../auth/staff-access.js";
+import { UuidParamPipe } from "../common/uuid.pipe.js";
 import { PrismaService } from "../database/prisma.service.js";
 
 interface AdminRequest extends Request {
@@ -106,7 +107,7 @@ export class AdminPortalController {
   @ApiOperation({ summary: "Update a support ticket status" })
   async updateSupportTicket(
     @Req() request: AdminRequest,
-    @Param("ticketId") ticketId: string,
+    @Param("ticketId", UuidParamPipe) ticketId: string,
     @Body() input: unknown,
   ) {
     requirePlatformAdmin(request.user);
@@ -371,7 +372,7 @@ export class AdminPortalController {
   })
   async reviewVerification(
     @Req() request: AdminRequest,
-    @Param("applicationId") applicationId: string,
+    @Param("applicationId", UuidParamPipe) applicationId: string,
     @Body() input: unknown,
   ) {
     requirePlatformAdmin(request.user);

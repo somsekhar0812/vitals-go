@@ -2,6 +2,7 @@ import { Controller, Get, HttpStatus, Param, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { apiError } from '../appointments/api-error.js';
 import { Public } from '../auth/public.decorator.js';
+import { UuidFilterPipe, UuidParamPipe } from '../common/uuid.pipe.js';
 import { DoctorsService } from './doctors.service.js';
 
 function positiveInteger(value: string | undefined, fallback: number, maximum: number) {
@@ -40,8 +41,8 @@ export class DoctorsController {
   @ApiOperation({ summary: 'Search synthetic doctor profiles' })
   search(
     @Query('q') q?: string,
-    @Query('specialtyId') specialtyId?: string,
-    @Query('hospitalId') hospitalId?: string,
+    @Query('specialtyId', UuidFilterPipe) specialtyId?: string,
+    @Query('hospitalId', UuidFilterPipe) hospitalId?: string,
     @Query('city') city?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -58,14 +59,14 @@ export class DoctorsController {
 
   @Get('doctors/:doctorId')
   @ApiOperation({ summary: 'Get one synthetic doctor profile' })
-  getById(@Param('doctorId') doctorId: string) {
+  getById(@Param('doctorId', UuidParamPipe) doctorId: string) {
     return this.doctors.getById(doctorId);
   }
 
   @Get('doctors/:doctorId/slots')
   @ApiOperation({ summary: 'List synthetic appointment slots for a date' })
   slots(
-    @Param('doctorId') doctorId: string,
+    @Param('doctorId', UuidParamPipe) doctorId: string,
     @Query('date') date?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,

@@ -166,4 +166,48 @@ describe.skipIf(!integration)("AppointmentsService PostgreSQL workflow", () => {
     expect((await service.cancel(travelerId, created.id)).status).toBe("cancelled");
     await expect(service.cancel(travelerId, created.id)).rejects.toThrow();
   });
+
+  async function confirmed() {
+    const created = await service.create(travelerId, await request());
+    await prisma.appointment.update({ where: { id: created.id }, data: { status: "CONFIRMED" } });
+    return created;
+  }
+
+  it("cancels an upcoming confirmed appointment and frees its slot", async () => {
+    const created = await confirmed();
+    await expect(service.cancel(otherTravelerId, created.id)).rejects.toThrow();
+    expect((await service.cancel(travelerId, created.id)).status).toBe("cancelled");
+    const slot = await prisma.appointmentSlot.findUnique({ where: { id: created.slotId } });
+    expect(slot?.status).toBe("AVAILABLE");
+  });
+
+  it("sends a rescheduled confirmed appointment back to the hospital for confirmation", async () => {
+    const created = await confirmed();
+    const next = await request(0, 0);
+    const moved = await service.reschedule(travelerId, created.id, { slotId: next.slotId, date });
+    expect(moved.slotId).toBe(next.slotId);
+    expect(moved.status).toBe("requested");
+    expect(moved.confirmationStatus).toBe("not_confirmed");
+  });
+
+  it("rejects changes to completed appointments and confirmed ones that have started", async () => {
+    const created = await confirmed();
+    const next = await request();
+    const conflict = { response: { code: "INVALID_STATUS_TRANSITION" } };
+    // Point it at a temporary slot that began a minute ago.
+    const startsAt = new Date(Date.now() - 60_000);
+    const past = await prisma.appointmentSlot.create({
+      data: { doctorId: doctorIds[0], startsAt, endsAt: new Date(startsAt.getTime() + 1_800_000), timezone: "Asia/Kolkata", status: "BOOKED" },
+    });
+    try {
+      await prisma.appointment.update({ where: { id: created.id }, data: { slotId: past.id } });
+      await expect(service.cancel(travelerId, created.id)).rejects.toMatchObject(conflict);
+      await expect(service.reschedule(travelerId, created.id, { slotId: next.slotId, date })).rejects.toMatchObject(conflict);
+    } finally {
+      await prisma.appointment.update({ where: { id: created.id }, data: { slotId: created.slotId } });
+      await prisma.appointmentSlot.delete({ where: { id: past.id } });
+    }
+    await prisma.appointment.update({ where: { id: created.id }, data: { status: "COMPLETED" } });
+    await expect(service.cancel(travelerId, created.id)).rejects.toMatchObject(conflict);
+  });
 });

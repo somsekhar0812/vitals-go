@@ -11,6 +11,7 @@ import {
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Request } from "express";
 import type { AuthenticatedPrincipal } from "../auth/auth.guard.js";
+import { UuidParamPipe } from "../common/uuid.pipe.js";
 import { PrismaService } from "../database/prisma.service.js";
 
 interface AuthenticatedRequest extends Request {
@@ -94,7 +95,7 @@ export class SupportTicketsController {
   @ApiOperation({ summary: "Read a support ticket owned by the authenticated user" })
   async getMine(
     @Req() request: AuthenticatedRequest,
-    @Param("ticketId") ticketId: string,
+    @Param("ticketId", UuidParamPipe) ticketId: string,
   ) {
     const ticket = await this.prisma.supportTicket.findFirst({
       where: { id: ticketId, userId: request.user.id },

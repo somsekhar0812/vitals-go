@@ -28,6 +28,7 @@ import {
   requireHospitalScope,
   requireOrganizationRole,
 } from "../auth/staff-access.js";
+import { UuidParamPipe } from "../common/uuid.pipe.js";
 import { PrismaService } from "../database/prisma.service.js";
 
 interface StaffRequest extends Request {
@@ -264,7 +265,7 @@ export class ProviderPortalController {
   })
   async updateAppointmentStatus(
     @Req() request: StaffRequest,
-    @Param("appointmentId") appointmentId: string,
+    @Param("appointmentId", UuidParamPipe) appointmentId: string,
     @Body() body: unknown,
     @Query("hospitalId") requestedId?: string,
   ) {

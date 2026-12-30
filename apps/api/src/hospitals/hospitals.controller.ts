@@ -8,6 +8,7 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { apiError } from '../appointments/api-error.js';
 import { Public } from '../auth/public.decorator.js';
+import { UuidFilterPipe, UuidParamPipe } from '../common/uuid.pipe.js';
 import { HospitalsService } from './hospitals.service.js';
 
 function positiveInteger(value: string | undefined, fallback: number, maximum: number) {
@@ -32,7 +33,7 @@ export class HospitalsController {
   @ApiOperation({ summary: 'Search synthetic hospital listings' })
   search(
     @Query('city') city?: string,
-    @Query('specialtyId') specialtyId?: string,
+    @Query('specialtyId', UuidFilterPipe) specialtyId?: string,
     @Query('q') q?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -48,14 +49,14 @@ export class HospitalsController {
 
   @Get(':hospitalId')
   @ApiOperation({ summary: 'Get one synthetic hospital listing' })
-  getById(@Param('hospitalId') hospitalId: string) {
+  getById(@Param('hospitalId', UuidParamPipe) hospitalId: string) {
     return this.hospitals.getById(hospitalId);
   }
 
   @Get(':hospitalId/doctors')
   @ApiOperation({ summary: 'List synthetic doctors at a hospital' })
   doctors(
-    @Param('hospitalId') hospitalId: string,
+    @Param('hospitalId', UuidParamPipe) hospitalId: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
@@ -69,7 +70,7 @@ export class HospitalsController {
   @Get(':hospitalId/services')
   @ApiOperation({ summary: 'List synthetic hospital services' })
   services(
-    @Param('hospitalId') hospitalId: string,
+    @Param('hospitalId', UuidParamPipe) hospitalId: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {

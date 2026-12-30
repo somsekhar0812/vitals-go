@@ -1,7 +1,7 @@
 import type { BookingRecord } from "@/screens/booking-success/booking-success.service";
 
 export function canCancelAppointment(record: BookingRecord): boolean {
-  return record.status.toLowerCase() === "requested";
+  return ["requested", "confirmed"].includes(record.status.toLowerCase());
 }
 
 export function canShowConfirmedActions(record: BookingRecord): boolean {

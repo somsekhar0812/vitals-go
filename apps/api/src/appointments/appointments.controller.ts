@@ -102,7 +102,7 @@ export class AppointmentsController {
   }
 
   @Post(':appointmentId/cancel')
-  @ApiOperation({ summary: 'Cancel an appointment request owned by the authenticated traveler' })
+  @ApiOperation({ summary: 'Cancel a requested or upcoming confirmed appointment owned by the authenticated traveler' })
   cancel(
     @Req() request: RequestWithPrincipal,
     @Param('appointmentId') appointmentId: string,
@@ -111,7 +111,7 @@ export class AppointmentsController {
   }
 
   @Post(':appointmentId/reschedule')
-  @ApiOperation({ summary: 'Move a pending appointment request to a different available slot' })
+  @ApiOperation({ summary: 'Move a requested or upcoming confirmed appointment to another slot; a confirmed one returns to requested' })
   @ApiBody({
     schema: {
       type: 'object',

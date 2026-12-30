@@ -9,10 +9,11 @@ const record = (status: string): BookingRecord => ({
 });
 
 describe("cancellation flow", () => {
-  it("allows cancellation only while the server status is requested", () => {
+  it("allows cancellation while the server status is requested or confirmed", () => {
     expect(canCancel(record("requested"))).toBe(true);
     expect(canCancel(record("cancelled"))).toBe(false);
-    expect(canCancel(record("confirmed"))).toBe(false);
+    expect(canCancel(record("confirmed"))).toBe(true);
+    expect(canCancel(record("completed"))).toBe(false);
   });
 
   it("reports success only for the cancelled status", () => {
