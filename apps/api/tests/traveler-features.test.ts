@@ -16,29 +16,25 @@ import { SupportService } from "../src/support/support.service.js";
 const code = (value: string) => ({ response: { code: value } });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
-describe("hospitals from OpenStreetMap", () => {
-  const place = { lat: 12.97164, lng: 77.59461, radiusMeters: 7500, limit: 20 };
-  it("sends a rounded position, keeps listings unverified and reuses the answer", async () => {
-    const fetcher = vi.fn(async () => Response.json({ elements: [
-      { type: "way", id: 7, center: { lat: 12.975, lon: 77.6 }, tags: { name: "Sample City Hospital", "addr:street": "Test Road", phone: "+91 1" } },
-      { type: "node", id: 8, lat: 13.2, lon: 77.6, tags: { name: "Too far" } },
-      { type: "node", id: 9, lat: 12.97, lon: 77.59, tags: {} },
-    ] }));
+describe("hospitals from our copy of OpenStreetMap", () => {
+  const map = new OpenStreetMapAdapter();
+  it("finds the nearest ones without telling anyone the position", async () => {
+    const fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);
+    const items = await map.searchNearby({ lat: 12.9716, lng: 77.5946, radiusMeters: 7500, limit: 20 });
+    expect(items).toHaveLength(20);
+    const distances = items.map((item) => item.distanceMeters!);
+    expect(distances).toEqual([...distances].sort((a, b) => a - b));
+    expect(distances.at(-1)).toBeLessThanOrEqual(7500);
+    expect(items.every((item) => !item.verified && !item.bookable && item.name && item.location)).toBe(true);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(await map.searchNearby({ lat: 0, lng: 0, radiusMeters: 7500, limit: 20 })).toEqual([]);
+  });
+  it("steps aside when Google Places is set up", () => {
     vi.stubEnv("GOOGLE_MAPS_API_KEY", "");
-    const map = new OpenStreetMapAdapter();
     expect(map.isConfigured()).toBe(true);
-    const items = await map.searchNearby(place);
-    expect(items).toMatchObject([{ id: "open_street_map:way/7", name: "Sample City Hospital", address: "Test Road", verified: false, bookable: false }]);
-    expect(String((fetcher.mock.calls[0] as unknown[])[1] && ((fetcher.mock.calls[0] as unknown[])[1] as RequestInit).body)).not.toContain("77.59461");
-    await map.searchNearby(place);
-    expect(fetcher).toHaveBeenCalledTimes(1);
     vi.stubEnv("GOOGLE_MAPS_API_KEY", "synthetic");
     expect(map.isConfigured()).toBe(false);
-  });
-  it("reports a failure", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("busy", { status: 429 })));
-    await expect(new OpenStreetMapAdapter().searchNearby(place)).rejects.toThrow("temporarily unavailable");
   });
 });
 

@@ -137,8 +137,8 @@ provider-*unconfirmed* record; see it in **My Journey**.
 ### Nearby hospitals
 
 "Find care near you" queries real hospitals by GPS through the API's provider-
-directory adapters (`apps/api/src/nearby/`). Without a key it uses OpenStreetMap,
-which is free. To use Google Places instead (the key is **server-side only**):
+directory adapters (`apps/api/src/nearby/`). Without a key it uses our own
+copy of OpenStreetMap (`pnpm hospitals:update` refreshes it). To use Google Places instead (the key is **server-side only**):
 
 1. In Google Cloud, enable **Places API (New)** + billing, create an API key.
 2. Put it in `apps/api/.env`: `GOOGLE_MAPS_API_KEY=...` and restart the API.

@@ -34,7 +34,7 @@ export function MapViewScreen() {
   const list = result ? [...result.items].sort((a, b) => Number(b.id === selectedId) - Number(a.id === selectedId)) : [];
 
   return <Page title="Hospitals near you" intro="Real hospitals from public map listings within 7.5 km.">
-    <Note>Your location is used only when you tap the button. VitalsGo asks a map service for hospitals without saying who you are. These listings are not checked by VitalsGo and cannot be booked here.</Note>
+    <Note>Your location is used only when you tap the button. The map pictures come from OpenStreetMap, which can see the area shown. These listings are not checked by VitalsGo and cannot be booked here.</Note>
     <Action label={busy ? "Finding hospitals…" : result ? "Search again" : "Use my location"} disabled={busy} onPress={() => void search()} />
     <Message error={error} />
     {result && places.length > 0 ? <HospitalMap center={result.center} places={places} selectedId={selectedId} onSelect={setSelectedId} /> : null}

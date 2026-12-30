@@ -27,6 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 ENV NODE_ENV=production
 COPY --from=production /app /app
 COPY --from=build /app/apps/api/dist /app/apps/api/dist
+COPY apps/api/data /app/apps/api/data
 USER node
 WORKDIR /app/apps/api
 EXPOSE 3001

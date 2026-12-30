@@ -17,14 +17,15 @@ are explicitly listed as planned below.
 
 `GET /api/nearby/facilities?lat=&lng=` lists real hospitals near a position after
 the user chooses to share it. The API asks Google Places when
-`GOOGLE_MAPS_API_KEY` is set, and otherwise OpenStreetMap (Overpass), which is
-free and needs no key. OpenStreetMap gets only a position rounded to about 1 km,
-and each answer is reused for an hour. Set `OVERPASS_URL=off` to turn it off.
+`GOOGLE_MAPS_API_KEY` is set. Otherwise it searches our own copy of
+OpenStreetMap's hospitals in India (`apps/api/data`, Open Database Licence), so
+the position does not leave VitalsGo. Run `pnpm hospitals:update` every few months
+to refresh the copy, then push it.
 
 Listings are third-party, never verified by VitalsGo and never bookable. If there
-are none, the app says so and does not show samples. The public OpenStreetMap
-servers are for light use: before a public launch, use a paid provider or your
-own server for both hospital search and map pictures.
+are none, the app says so and does not show samples. The map pictures come from
+OpenStreetMap's public servers, which are for light use: before a public launch,
+use a paid provider or your own server for them.
 
 ## Shared conventions
 
