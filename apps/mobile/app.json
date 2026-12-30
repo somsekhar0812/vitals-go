@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "VitalsGo",
-    "slug": "vitalsgo",
+    "slug": "vitals-go",
     "scheme": "vitalsgo",
     "plugins": [
       "expo-router",
@@ -19,6 +19,12 @@
     },
     "android": {
       "package": "com.vitalsgo.app"
+    },
+    "owner": "omsekhar08s-team",
+    "extra": {
+      "eas": {
+        "projectId": "f6b40754-fc3d-4d14-b404-2c33e3971ab8"
+      }
     }
   }
 }

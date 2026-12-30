@@ -13,3 +13,4 @@ out/
 .next-static/
 .wrangler/
 .dev.vars*
+.expo/

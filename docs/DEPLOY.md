@@ -121,13 +121,20 @@ does not undo database changes.
 
 ## 6. Mobile app
 
-You need a free account at [expo.dev](https://expo.dev). From `apps/mobile`:
+The app is linked to the Expo project
+[vitals-go](https://expo.dev/accounts/omsekhar08s-team/projects/vitals-go). It
+uses the mobile website's address, set in `apps/mobile/eas.json`; change it there
+when the domain changes, then build again.
 
-1. `npx eas-cli@latest login`, then `npx eas-cli@latest init`.
-2. Tell the app where your API is, for test and live builds:
-   `npx eas-cli@latest env:create --name EXPO_PUBLIC_API_URL --value https://YOUR-API.onrender.com --visibility plaintext --environment preview --environment production`
-3. Build an Android file you can install and share for testing:
-   `npx eas-cli@latest build --profile preview --platform android`
+Sign in once, then build an Android file you can install and share for testing:
+
+```bash
+pnpm app:login
+```
+
+```bash
+pnpm app:android
+```
 
 Publishing in the stores needs paid Google Play and Apple developer accounts.
 Before that, confirm the app ID `com.vitalsgo.app` in `app.json`: it cannot be
