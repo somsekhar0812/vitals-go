@@ -10,8 +10,7 @@ local browser and API run. This covers the traveler **web** app only, not
 
 | Result | Screens | Count |
 | --- | --- | ---: |
-| Working | 1–13, 19–23, 27–28 | 20 |
-| Built, but no visible link opens it | 30 | 1 |
+| Working | 1–13, 19–23, 27–28, 30 | 21 |
 | Browser-only demo | 14–18, 25–26 | 7 |
 | Partial or not available | 24, 29, 31–32 | 4 |
 
@@ -83,17 +82,15 @@ Explore, My Journey, Medical Locker and Profile.
 | 24 | Security settings | 13 | **Not available.** No password change, two-step verification or session list; no visible link. |
 | 25 | Notifications | 13 | **Demo — browser only.** Sample items; nothing is delivered. |
 | 26 | Notification preferences | 13 | **Demo — browser only.** Choices are saved in this browser and do not affect any message. |
-| 27 | Help/support | 14 | **Integrated.** Contact support opens from Profile. The FAQ is linked only after sending a ticket, and it wrongly says booking is unavailable. |
+| 27 | Help/support | 14 | **Integrated.** Help and Contact support open from Profile. Short built-in FAQ; no help content API. |
 | 28 | Support ticket details | 14 | **Integrated.** Tickets are saved and appear in the admin queue. The traveler sees the new ticket ID, but no ticket list, replies or status updates. |
 | 29 | Privacy/consent settings | 13 | **Partial.** Short privacy information only; no consent settings, and not an approved privacy policy. |
-| 30 | Emergency information | 15 | **Built, but not reachable.** Shows India numbers (112, 108, 102), but no visible button opens it. Numbers need review before release. |
+| 30 | Emergency information | 15 | **Implemented — static.** Opens from Home (no sign-in needed), Profile and Help. Shows India numbers 112, 108 and 102; these need review before release. |
 | 31 | Reviews/feedback | 15 | **Not available.** No API; no visible link. |
 | 32 | Sign out/account deletion | 13 | **Partial.** Sign-out ends the server session. Account deletion has no API and no visible link. |
 
 ## Known gaps
 
-- Fix first: add a visible link to Emergency information, and correct the Help
-  FAQ answer that says booking is unavailable.
 - API routes still missing: OTP, account deletion, medical documents, consents,
   notifications, help content and reviews.
 - Medical file upload also needs private storage, file scanning and enforced
