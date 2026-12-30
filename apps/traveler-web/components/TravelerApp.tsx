@@ -786,7 +786,7 @@ export default function TravelerApp() {
             </div>
           )}
         </section>
-        <div className="results-header"><span>Nearby listings are shown only after a location search.</span><button className="inline-link" onClick={() => go("stay-search")}>Need a place to stay? <Icon name="arrow" size={15} /></button></div>
+        <div className="results-header"><span>Nearby listings are shown only after a location search.</span>{STAYS_ENABLED && <button className="inline-link" onClick={() => go("stay-search")}>Need a place to stay? <Icon name="arrow" size={15} /></button>}</div>
         {nearbySearch.status !== "success" && <p className="fine-print">No sample providers are substituted into the nearby search. Nearby listings come from Google Places and depend on coverage in your area.</p>}
       </main>;
       break;
