@@ -26,7 +26,7 @@ describe("API foundation boundaries", () => {
       getAllAndOverride: () => false,
     } as unknown as Reflector;
     const prisma = {
-      userSession: {
+      userSession: { updateMany: async () => ({ count: 1 }),
         findUnique: vi.fn().mockResolvedValue({
           id: "session-id",
           userId: "verified-id",

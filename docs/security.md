@@ -18,6 +18,7 @@
 | Sign-in | 5 failures per email in 15 minutes, counted in PostgreSQL, so it survives restarts and covers every API instance |
 | Clients | 50 sign-in or sign-up attempts per address in 15 minutes, only when `TRUST_PROXY_HOPS` is set correctly |
 | Email links | One use, short life, stored as hashes, and kept after `#` so servers never see them |
+| Staying signed in | Travelers stay signed in until they sign out, or do not use VitalsGo for 90 days. Staff and administrators are signed out after 14 days. Phones save a sign-in key in secure storage, never the password |
 | Password reset | Same answer for known and unknown emails; ends every session |
 | Files | Private bucket, content check, 10 MB and 50-document limits, random names, forced download, 60-second links |
 | Sharing | Only a hospital with an appointment, named documents, an end date, checked on every request |

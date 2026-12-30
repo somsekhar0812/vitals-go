@@ -26,7 +26,12 @@ export async function submitSupportTicket(subject: string, message: string): Pro
 
 export async function revokeCurrentSession(): Promise<void> {
   const api = await authenticatedApi();
-  await api.auth.logout();
+  try {
+    await api.auth.logout();
+  } catch (error) {
+    // Already ended on the server: still sign out on this phone.
+    if (!(error instanceof ApiClientError) || error.statusCode !== 401) throw error;
+  }
   await SecureStore.deleteItemAsync(accessTokenKey);
 }
 

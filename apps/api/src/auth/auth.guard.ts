@@ -20,6 +20,11 @@ export interface AuthenticatedPrincipal {
   }>;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Each use moves a traveler's sign-in to 90 days ahead, written at most about once a month. */
+const TRAVELER_SESSION_MS = 90 * DAY_MS;
+const TRAVELER_RENEW_BELOW_MS = 60 * DAY_MS;
+
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
@@ -79,6 +84,21 @@ export class AuthGuard implements CanActivate {
       session.user.status !== "ACTIVE"
     ) {
       throw new UnauthorizedException();
+    }
+
+    // Travelers stay signed in until they sign out, as long as they use VitalsGo
+    // now and then. Hospital staff and administrators can open other people's
+    // information, so their sign-ins still end after the fixed time.
+    const now = Date.now();
+    if (
+      session.user.platformRole === "TRAVELER" &&
+      session.user.providerMemberships.length === 0 &&
+      session.expiresAt.getTime() < now + TRAVELER_RENEW_BELOW_MS
+    ) {
+      await this.prisma.userSession.updateMany({
+        where: { id: session.id, revokedAt: null },
+        data: { expiresAt: new Date(now + TRAVELER_SESSION_MS) },
+      });
     }
 
     request.user = {

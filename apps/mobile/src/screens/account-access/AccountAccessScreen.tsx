@@ -23,7 +23,7 @@ export function AccountAccessScreen({ initialMode }: { initialMode?: AccountMode
       const input = { email: email.trim().toLowerCase(), password };
       if (mode === "register") await registerAccount({ ...input, fullName: fullName.trim() });
       else await signIn(input);
-      router.replace("/profile-setup");
+      router.replace(mode === "register" ? "/profile-setup" : "/(tabs)/home");
     } catch (cause) {
       setError(accountErrorMessage(cause));
     } finally {

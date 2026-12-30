@@ -10,7 +10,7 @@
     "experiments": {
       "typedRoutes": true
     },
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "ios": {
@@ -18,13 +18,21 @@
       "supportsTablet": true
     },
     "android": {
-      "package": "com.vitalsgo.app"
+      "package": "com.vitalsgo.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#00274D"
+      }
     },
     "owner": "omsekhar08s-team",
     "extra": {
       "eas": {
         "projectId": "f6b40754-fc3d-4d14-b404-2c33e3971ab8"
       }
+    },
+    "icon": "./assets/icon.png",
+    "web": {
+      "favicon": "./assets/favicon.png"
     }
   }
 }

@@ -1,6 +1,7 @@
 import { integration, uniqueEmail } from "./integration.js";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountEmailService } from "../src/auth/account-email.service.js";
+import { AuthGuard } from "../src/auth/auth.guard.js";
 import { AuthService } from "../src/auth/auth.service.js";
 import { LOGIN_PER_EMAIL, RateLimiter } from "../src/common/rate-limiter.service.js";
 import { PrismaService } from "../src/database/prisma.service.js";
@@ -58,6 +59,49 @@ describe.skipIf(!integration)("account security", () => {
     await limits.hit(rule, email);
     await expect(limits.hit(rule, email)).resolves.toBeUndefined();
     await limits.clear(rule, email);
+  });
+
+  describe("staying signed in", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const daysLeft = async (id: string) => Math.round(((await prisma.userSession.findUniqueOrThrow({ where: { id } })).expiresAt.getTime() - Date.now()) / DAY);
+    const guard = new AuthGuard({ getAllAndOverride: () => false } as never, prisma);
+    const open = (token: string) => guard.canActivate({
+      getHandler: () => undefined, getClass: () => undefined,
+      switchToHttp: () => ({ getRequest: () => ({ headers: { authorization: `Bearer ${token}` } }) }),
+    } as never);
+    const signIn = async () => {
+      const token = (await auth.login({ email, password: PASSWORD })).accessToken;
+      const session = await prisma.userSession.findFirstOrThrow({ where: { userId }, orderBy: { createdAt: "desc" } });
+      return { token, id: session.id };
+    };
+
+    it("keeps a traveler signed in while they use VitalsGo", async () => {
+      const { token, id } = await signIn();
+      await open(token);
+      expect(await daysLeft(id)).toBe(90);
+      await prisma.userSession.update({ where: { id }, data: { expiresAt: new Date(Date.now() + 70 * DAY) } });
+      await open(token);
+      expect(await daysLeft(id)).toBe(70);
+      await prisma.userSession.update({ where: { id }, data: { expiresAt: new Date(Date.now() + DAY) } });
+      await open(token);
+      expect(await daysLeft(id)).toBe(90);
+    });
+
+    it("never brings back a sign-in that was ended or ran out", async () => {
+      const { token, id } = await signIn();
+      await prisma.userSession.update({ where: { id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      await expect(open(token)).rejects.toMatchObject({ status: 401 });
+      const other = await signIn();
+      await auth.logout(userId, other.id);
+      await expect(open(other.token)).rejects.toMatchObject({ status: 401 });
+    });
+
+    it("does not extend an administrator's sign-in", async () => {
+      await prisma.user.update({ where: { id: userId }, data: { platformRole: "ADMIN" } });
+      const { token, id } = await signIn();
+      await open(token);
+      expect(await daysLeft(id)).toBe(14);
+    });
   });
 
   it("verifies an email once, and only with a verification link", async () => {

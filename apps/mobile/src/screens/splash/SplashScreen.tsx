@@ -3,11 +3,20 @@ import { router } from "expo-router";
 import { SafeAreaView, StyleSheet, Text, View } from "react-native";
 import { colors } from "@/theme/colors";
 import { BrandLogo } from "@/components/BrandLogo";
+import { hasSavedSession, savedSessionHasEnded } from "@/utils/session";
 
 export function SplashScreen() {
   useEffect(() => {
-    const timer = setTimeout(() => router.replace("/welcome"), 1000);
-    return () => clearTimeout(timer);
+    let open = true;
+    const pause = new Promise((resolve) => setTimeout(resolve, 1000));
+    void Promise.all([hasSavedSession(), pause]).then(async ([signedIn]) => {
+      if (!open) return;
+      if (!signedIn) { router.replace("/welcome"); return; }
+      // Open straight away; the server may need a minute to wake up.
+      router.replace("/(tabs)/home");
+      if (await savedSessionHasEnded()) router.replace("/sign-in");
+    });
+    return () => { open = false; };
   }, []);
 
   return (
