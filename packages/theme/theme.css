@@ -28,6 +28,127 @@
 }
 
 /* The VitalsGo wordmark: navy "Vitals", teal "Go", amber full stop. */
-.vg-wordmark { color: var(--vg-primary); font-family: var(--vg-font); font-weight: 600; letter-spacing: -.035em; line-height: 1.12; white-space: nowrap; }
-.vg-wordmark span { color: var(--vg-secondary); }
-.vg-wordmark i { color: var(--vg-accent); font-style: normal; font-weight: 800; }
+.vg-wordmark {
+  color: var(--vg-primary);
+  font-family: var(--vg-font);
+  font-weight: 600;
+  letter-spacing: -.035em;
+  line-height: 1.12;
+  white-space: nowrap;
+}
+
+.vg-wordmark span {
+  color: var(--vg-secondary);
+}
+
+.vg-wordmark i {
+  color: var(--vg-accent);
+  font-style: normal;
+  font-weight: 800;
+}
+
+/* Shared screens from packages/web-ui. */
+.vg-panel {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin: 18px 0;
+  padding: 20px;
+  border: 1px solid var(--vg-border);
+  border-radius: 14px;
+  background: var(--vg-surface);
+}
+
+.vg-panel h2,
+.vg-panel h3,
+.vg-panel p {
+  margin: 0;
+}
+
+.vg-panel form {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  width: 100%;
+}
+
+.vg-field {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  max-width: 420px;
+  color: var(--vg-muted);
+  font-size: .85rem;
+  font-weight: 600;
+}
+
+.vg-field input {
+  width: 100%;
+  padding: 12px 13px;
+  border: 1px solid var(--vg-border);
+  border-radius: 10px;
+  color: var(--vg-text);
+  background: var(--vg-surface);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.vg-field small {
+  font-weight: 400;
+}
+
+.vg-panel button {
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid var(--vg-primary);
+  border-radius: 12px;
+  color: var(--vg-primary-text);
+  background: var(--vg-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vg-panel button.vg-plain {
+  color: var(--vg-primary);
+  background: transparent;
+}
+
+.vg-panel button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.vg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.vg-error {
+  color: var(--vg-error);
+}
+
+.vg-qr {
+  display: block;
+  width: min(240px, 100%);
+  height: auto;
+  border: 1px solid var(--vg-border);
+  border-radius: 12px;
+}
+
+.vg-key {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.vg-codes {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 8px 24px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 1rem;
+}

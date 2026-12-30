@@ -97,6 +97,20 @@ export class ConsentsService {
     });
   }
 
+  /** Stops every current share at once. */
+  async revokeAll(patientId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const active = await tx.consent.findMany({ where: { patientId, status: "ACTIVE" }, select: { id: true } });
+      const stopped = [];
+      for (const { id } of active) {
+        const changed = await tx.consent.updateMany({ where: { id, status: "ACTIVE" }, data: { status: "REVOKED", revokedAt: new Date() } });
+        if (changed.count === 1) stopped.push(id);
+      }
+      await tx.consentHistory.createMany({ data: stopped.map((consentId) => ({ consentId, eventType: "REVOKED", actorId: patientId })) });
+      return { stopped: stopped.length };
+    });
+  }
+
   async accessLog(patientId: string, id: string, page: number, limit: number) {
     await this.owned(patientId, id);
     const where = { consentId: id, action: { in: Object.keys(HOSPITAL_ACTIONS) } };

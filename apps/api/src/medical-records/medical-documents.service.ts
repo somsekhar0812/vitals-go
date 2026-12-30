@@ -5,7 +5,9 @@ import { apiError } from "../appointments/api-error.js";
 import { RateLimiter, UPLOADS_PER_USER } from "../common/rate-limiter.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { detectFileType, MAX_FILE_BYTES } from "./file-type.js";
+import { pdfProblem } from "./pdf-safety.js";
 import { StorageService } from "./storage.service.js";
+import { VirusScanner } from "./virus-scanner.service.js";
 
 export const DOCUMENT_CATEGORIES = ["lab-report", "prescription", "imaging", "visit-summary", "insurance", "other"];
 const MAX_DOCUMENTS = 50;
@@ -21,6 +23,7 @@ export class MedicalDocumentsService {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly limits: RateLimiter,
+    private readonly scanner: VirusScanner,
   ) {}
 
   async list(ownerId: string, page: number, limit: number) {
@@ -49,9 +52,13 @@ export class MedicalDocumentsService {
     const type = detectFileType(file.buffer);
     if (!type) throw this.invalid("FILE_TYPE_NOT_ALLOWED", "Only PDF, JPG and PNG files can be added.");
     await this.limits.hit(UPLOADS_PER_USER, ownerId);
+    const problem = type.extension === "pdf" ? pdfProblem(file.buffer) : null;
+    if (problem === "LOCKED") throw this.invalid("FILE_LOCKED", "This PDF has a password, so it cannot be checked. Save a copy without the password and add that.");
+    if (problem) throw this.invalid("FILE_UNSAFE", "This PDF has scripts or attached files inside, which can be harmful. Print it to a new PDF, or take a photo, and add that.");
     if ((await this.prisma.medicalDocument.count({ where: { ownerId, deletedAt: null } })) >= MAX_DOCUMENTS) {
       throw apiError(HttpStatus.CONFLICT, "LOCKER_FULL", `Your Medical Locker can hold ${MAX_DOCUMENTS} documents.`);
     }
+    const virusScannedAt = await this.scanner.check(file.buffer);
     // The key holds no name, email or file name, because keys can appear in storage logs.
     const storageKey = `medical/${randomUUID()}`;
     await this.storage.put(storageKey, file.buffer, type.mimeType);
@@ -69,6 +76,7 @@ export class MedicalDocumentsService {
             storageKey,
             mimeType: type.mimeType,
             sizeBytes: file.size,
+            virusScannedAt,
             auditLogs: {
               create: { actorId: ownerId, resourceType: "medical_document", action: "UPLOAD_DOCUMENT" },
             },
@@ -169,6 +177,7 @@ export class MedicalDocumentsService {
       sizeBytes: Number(row.sizeBytes),
       documentDate: row.documentDate?.toISOString().slice(0, 10) ?? null,
       notes: row.notes,
+      virusScanned: row.virusScannedAt !== null,
       uploadedAt: row.uploadedAt.toISOString(),
     };
   }

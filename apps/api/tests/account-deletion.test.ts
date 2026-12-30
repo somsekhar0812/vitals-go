@@ -6,6 +6,7 @@ import { hashPassword } from "../src/auth/password.js";
 import { RateLimiter } from "../src/common/rate-limiter.service.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { MedicalDocumentsService } from "../src/medical-records/medical-documents.service.js";
+import { VirusScanner } from "../src/medical-records/virus-scanner.service.js";
 import type { StorageService } from "../src/medical-records/storage.service.js";
 import type { MailService } from "../src/notifications/mail.service.js";
 import type { NotificationsService } from "../src/notifications/notifications.service.js";
@@ -15,7 +16,7 @@ const prisma = new PrismaService();
 const limits = new RateLimiter(prisma);
 const storage = { put: vi.fn(), remove: vi.fn(async () => undefined) };
 const hospitalOnly = vi.fn();
-const documents = new MedicalDocumentsService(prisma, storage as unknown as StorageService, limits);
+const documents = new MedicalDocumentsService(prisma, storage as unknown as StorageService, limits, new VirusScanner());
 const deletion = new AccountDeletionService(
   prisma, documents, { hospitalOnly } as unknown as NotificationsService, { send: vi.fn() } as unknown as MailService, limits,
 );

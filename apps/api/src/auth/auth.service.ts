@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
 import { createHash, randomBytes } from "node:crypto";
@@ -10,6 +11,7 @@ import { StaffRole } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service.js";
 import { AUTH_PER_CLIENT, LOGIN_PER_EMAIL, RateLimiter } from "../common/rate-limiter.service.js";
 import { AccountEmailService } from "./account-email.service.js";
+import { TwoFactorService } from "./two-factor.service.js";
 import { hashPassword, UNKNOWN_ACCOUNT_HASH, verifyPassword } from "./password.js";
 
 const SESSION_LIFETIME_MS = 1000 * 60 * 60 * 24 * 14;
@@ -20,6 +22,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly limits: RateLimiter,
     private readonly accountEmail: AccountEmailService,
+    private readonly twoFactor: TwoFactorService,
   ) {}
 
   /** clientIp is only passed when the deployment can identify the real client. */
@@ -70,7 +73,7 @@ export class AuthService {
 
   async login(input: unknown, clientIp?: string) {
     const body = this.object(input);
-    this.rejectKeys(body, ["email", "password"]);
+    this.rejectKeys(body, ["email", "password", "code"]);
     const email = this.email(body.email);
     const password = this.password(body.password);
     if (clientIp) await this.limits.hit(AUTH_PER_CLIENT, clientIp);
@@ -99,6 +102,8 @@ export class AuthService {
       });
     }
 
+    // The failure count is cleared only after both steps, so codes cannot be guessed freely.
+    await this.twoFactor.check(user.id, body.code);
     await this.limits.clear(LOGIN_PER_EMAIL, email);
     const session = await this.createSession(user.id);
     return {
@@ -144,7 +149,14 @@ export class AuthService {
     if (accommodationScope && role === StaffRole.CLINICIAN) {
       throw this.invalid("role");
     }
-    if (await this.prisma.user.findUnique({ where: { email }, select: { id: true } })) {
+    const existing = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true, status: true, passwordHash: true, platformRole: true, _count: { select: { providerMemberships: true } } },
+    });
+    // A login removed earlier can be given back; any other account is left alone.
+    const removedStaff = existing?.status === "SUSPENDED" && existing.passwordHash === null
+      && existing.platformRole === "TRAVELER" && existing._count.providerMemberships === 0;
+    if (existing && !removedStaff) {
       throw new ConflictException({ code: "ACCOUNT_ALREADY_EXISTS", message: "An account already uses that email." });
     }
     const created = await this.prisma.$transaction(async (tx) => {
@@ -162,20 +174,20 @@ export class AuthService {
         });
         if (!organization) throw this.invalid("accommodationId");
       }
-      const user = await tx.user.create({
-        data: {
-          email,
-          passwordHash: hashPassword(password),
-          providerMemberships: {
-            create: {
-              role,
-              hospitalId: hospitalScope,
-              accommodationId: accommodationScope,
-            },
+      const login = {
+        passwordHash: hashPassword(password),
+        status: "ACTIVE" as const,
+        providerMemberships: {
+          create: {
+            role,
+            hospitalId: hospitalScope,
+            accommodationId: accommodationScope,
           },
         },
-        select: { id: true, email: true },
-      });
+      };
+      const user = existing
+        ? await tx.user.update({ where: { id: existing.id }, data: login, select: { id: true, email: true } })
+        : await tx.user.create({ data: { email, ...login }, select: { id: true, email: true } });
       await tx.accessAuditLog.create({
         data: {
           actorId: createdBy,
@@ -192,6 +204,55 @@ export class AuthService {
       return user;
     });
     return { ...created, role };
+  }
+
+  async listStaff() {
+    const rows = await this.prisma.providerMembership.findMany({
+      select: {
+        id: true,
+        role: true,
+        createdAt: true,
+        user: { select: { email: true, twoFactor: { select: { enabledAt: true } } } },
+        hospital: { select: { name: true, city: true } },
+        accommodation: { select: { name: true, city: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+    });
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        email: row.user.email,
+        role: row.role,
+        organization: row.hospital ?? row.accommodation,
+        twoFactorEnabled: Boolean(row.user.twoFactor?.enabledAt),
+        createdAt: row.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  /**
+   * Ends a staff login at once. The person's row stays, without a password, so
+   * the access history still says who opened a record.
+   */
+  async removeStaff(removedBy: string, membershipId: string): Promise<{ removed: true }> {
+    await this.prisma.$transaction(async (tx) => {
+      const membership = await tx.providerMembership.findUnique({ where: { id: membershipId } });
+      if (!membership) throw new NotFoundException({ code: "STAFF_NOT_FOUND", message: "This staff login was already removed." });
+      const { userId, role, hospitalId, accommodationId } = membership;
+      await tx.providerMembership.delete({ where: { id: membershipId } });
+      await tx.userSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+      const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { platformRole: true, _count: { select: { providerMemberships: true } } } });
+      if (user.platformRole === "TRAVELER" && user._count.providerMemberships === 0) {
+        await tx.user.update({ where: { id: userId }, data: { status: "SUSPENDED", passwordHash: null } });
+        await tx.twoFactor.deleteMany({ where: { userId } });
+        await tx.emailToken.deleteMany({ where: { userId } });
+      }
+      await tx.accessAuditLog.create({
+        data: { actorId: removedBy, resourceType: "provider_membership", resourceId: userId, action: "REMOVE_STAFF_ACCOUNT", metadata: { role, hospitalId, accommodationId } },
+      });
+    });
+    return { removed: true };
   }
 
   async logout(userId: string, sessionId: string): Promise<{ success: true }> {

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   NotFoundException,
   Param,
@@ -458,6 +459,20 @@ export class AdminPortalController {
   createStaff(@Req() request: AdminRequest, @Body() input: unknown) {
     requirePlatformAdmin(request.user);
     return this.auth.createStaffAccount(request.user.id, input);
+  }
+
+  @Get("staff")
+  @ApiOperation({ summary: "List hospital and property staff logins" })
+  listStaff(@Req() request: AdminRequest) {
+    requirePlatformAdmin(request.user);
+    return this.auth.listStaff();
+  }
+
+  @Delete("staff/:membershipId")
+  @ApiOperation({ summary: "Remove a staff login and sign the person out everywhere" })
+  removeStaff(@Req() request: AdminRequest, @Param("membershipId", UuidParamPipe) membershipId: string) {
+    requirePlatformAdmin(request.user);
+    return this.auth.removeStaff(request.user.id, membershipId);
   }
 
   private positiveInteger(

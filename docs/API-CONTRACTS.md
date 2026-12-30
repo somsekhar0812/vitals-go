@@ -15,28 +15,16 @@ are explicitly listed as planned below.
 
 ## External nearby provider search
 
-The traveler web app can query DoctorsAPI's `/api/organizations` and
-`/api/doctors` endpoints after the user explicitly chooses **Use my location**.
-It sends the browser coordinates to a same-origin server route; the server
-keeps `DOCTORS_API_KEY` private and adds it to the upstream request. Configure
-that variable in the traveler-web server environment (never in a `NEXT_PUBLIC_*`
-variable or client code). See `apps/traveler-web/.env.example`.
+`GET /api/nearby/facilities?lat=&lng=` lists real hospitals near a position after
+the user chooses to share it. The API asks Google Places when
+`GOOGLE_MAPS_API_KEY` is set, and otherwise OpenStreetMap (Overpass), which is
+free and needs no key. OpenStreetMap gets only a position rounded to about 1 km,
+and each answer is reused for an hour. Set `OVERPASS_URL=off` to turn it off.
 
-The upstream search uses a 5-mile radius because DoctorsAPI accepts integer
-miles, then VitalsGo filters returned coordinates to an exact 7.5 km radius.
-Only entries whose `address.countryCode` is `IN` are included, and results
-lacking coordinates are excluded because their distance cannot be verified.
-Organizations are presented as healthcare organizations, not as
-independently verified hospitals; VitalsGo does not independently verify the
-upstream data. No booking or appointment availability is implied by these
-listings. If the service returns no nearby records, the app shows an explicit
-no-results state rather than substituting synthetic listings. DoctorsAPI's
-documentation lists 100 requests per month on its free tier; each nearby
-search makes two upstream requests (one for organizations and one for doctors).
-The traveler app reuses a successful result for the same approximate location
-for five minutes to avoid spending quota on repeated taps. Before public
-deployment, apply server- or edge-level rate limiting to the proxy route; the
-in-browser cache is not a request-abuse control.
+Listings are third-party, never verified by VitalsGo and never bookable. If there
+are none, the app says so and does not show samples. The public OpenStreetMap
+servers are for light use: before a public launch, use a paid provider or your
+own server for both hospital search and map pictures.
 
 ## Shared conventions
 
@@ -58,6 +46,12 @@ in-browser cache is not a request-abuse control.
 | POST | `/api/auth/register` | Create a traveler account |
 | POST | `/api/auth/login` | Authenticate; after 5 failed sign-ins for an email within 15 minutes, returns 429 `TOO_MANY_LOGIN_ATTEMPTS` until the window ends |
 | POST | `/api/auth/logout` | End the current session |
+| POST | `/api/auth/session/cookie` | Move a website sign-in saved by an older version into the cookie |
+| GET | `/api/me/two-factor` | Whether two-step sign-in is available and on |
+| POST | `/api/me/two-factor/setup` | With the password: a secret and QR drawing. 503 `TWO_FACTOR_NOT_CONFIGURED` without `TWO_FACTOR_KEY` |
+| POST | `/api/me/two-factor/enable` | With a correct code: turn it on, end other sessions, return 8 recovery codes once |
+| POST | `/api/me/two-factor/disable` | Turn it off with the password and a code |
+| GET | `/api/me/export` | A copy of the traveler's data, without the medical files; 5 an hour |
 | POST | `/api/auth/password/forgot` | Email a reset link; always the same 202 answer. 503 `EMAIL_NOT_CONFIGURED` without SMTP |
 | POST | `/api/auth/password/reset` | Set a new password with an emailed link (one use, 30 minutes); ends every session |
 | POST | `/api/auth/password/change` | Change the password with the current one; ends other sessions |
@@ -67,6 +61,14 @@ in-browser cache is not a request-abuse control.
 | PATCH | `/api/me` | Update permitted profile fields |
 | PATCH | `/api/me/preferences` | Update language and preferences |
 | POST | `/api/me/delete` | Delete the traveler account with its password. Removes files and personal details and cancels upcoming visits; past visits stay with the hospital without a name |
+
+**Websites and phone apps sign in differently.** A website sends
+`x-vitalsgo-client: traveler`, `hospital`, `admin` or `property` with every
+request. It then gets an `HttpOnly` cookie, and `accessToken` is left out of the
+answer. The cookie works only together with that header, so other sites cannot
+use it. Phone apps send no such header, get `accessToken`, and send it as a Bearer
+token. When two-step sign-in is on, `/api/auth/login` answers 401
+`TWO_FACTOR_REQUIRED` after a correct password; send the request again with `code`.
 
 ## Hospital discovery and appointments
 
@@ -133,14 +135,22 @@ labelled as demo data.
 | --- | --- | --- |
 | GET | `/api/notifications` | List notifications with the `unread` count |
 | POST | `/api/notifications/read` | Mark all as read |
-| GET | `/api/notifications/preferences` | Read email preferences |
-| PATCH | `/api/notifications/preferences` | Turn `appointmentEmails` on or off |
+| GET | `/api/notifications/preferences` | Read email and phone preferences |
+| PATCH | `/api/notifications/preferences` | Turn `appointmentEmails` or `phoneNotifications` on or off |
+| POST | `/api/notifications/devices` | Send notifications to this phone until its session ends |
 | GET | `/api/help` | Public help and FAQ content |
 | POST | `/api/support-tickets` | Create a support ticket |
 | GET | `/api/support-tickets/me` | List the authenticated user's tickets |
-| GET | `/api/support-tickets/:ticketId` | Read an authorized ticket |
-| POST | `/api/reviews` | Submit permitted feedback |
-| GET | `/api/reviews/me` | List the traveler's feedback |
+| GET | `/api/support-tickets/:ticketId` | Read your own ticket and its replies |
+| POST | `/api/support-tickets/:ticketId/messages` | Reply in your own ticket; 409 `TICKET_CLOSED` when closed |
+| POST | `/api/consents/revoke-all` | Stop all current sharing |
+| POST | `/api/health-card` | Create a 15-minute QR code showing the chosen `fields`; replaces the earlier one |
+| GET, DELETE | `/api/health-card` | See whether the code is active and was opened; stop it |
+| POST | `/api/health-card/open` | Public: show the chosen details behind a scanned code. Never medical documents |
+| POST | `/api/reviews` | Review a visit the hospital marked completed, once; starts as pending |
+| GET | `/api/reviews/me` | List your own reviews |
+| DELETE | `/api/reviews/:reviewId` | Delete your own review |
+| GET | `/api/hospitals/:hospitalId/reviews` | Public: checked reviews and average, without names or dates |
 | GET | `/api/app/config` | Optional public app configuration |
 
 Do not introduce unlisted endpoints without updating this contract and its
@@ -215,6 +225,12 @@ cancelling a confirmed request restores the remaining eligible nights.
 | PATCH | `/api/admin/doctors/:doctorId` | Approve or reject a doctor |
 | GET | `/api/admin/support-tickets` | List the support queue |
 | PATCH | `/api/admin/support-tickets/:ticketId` | Update a ticket status |
+| GET | `/api/admin/support-tickets/:ticketId` | Read the whole conversation |
+| POST | `/api/admin/support-tickets/:ticketId/messages` | Reply; the traveler is told without the message text |
+| GET | `/api/admin/reviews` | List reviews waiting to be checked |
+| PATCH | `/api/admin/reviews/:reviewId` | Publish or reject a review |
+| GET | `/api/admin/staff` | List staff logins |
+| DELETE | `/api/admin/staff/:membershipId` | Remove a staff login and end its sessions |
 | GET | `/api/admin/audit` | Read paginated access and security audit metadata |
 | GET | `/api/admin/verification-applications` | List submitted hospital/property reviews |
 | PATCH | `/api/admin/verification-applications/:applicationId` | Approve or reject a pending application |

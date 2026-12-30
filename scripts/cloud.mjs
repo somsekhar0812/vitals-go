@@ -1,6 +1,6 @@
 /**
  * Puts one part of VitalsGo on Cloudflare at a time:
- *   pnpm cloud:check | cloud:database | cloud:first-admin | cloud:api | cloud:web | cloud:hospital | cloud:admin
+ *   pnpm cloud:check | cloud:database | cloud:first-admin | cloud:test-hospital | cloud:api | cloud:web | cloud:hospital | cloud:admin
  *
  * Settings come from apps/api/.env.production, which Git ignores.
  */
@@ -15,7 +15,7 @@ const { parse } = createRequire(new URL("../apps/api/package.json", import.meta.
 const SETTINGS_FILE = "apps/api/.env.production";
 const SITES = { web: "traveler-web", hospital: "provider-portal", admin: "admin-portal" };
 /** Everything the API needs when it runs in a Cloudflare Container. On Render, set these there instead. */
-const CONTAINER_SETTINGS = ["DATABASE_URL", "APP_URL", "CORS_ORIGINS", "STORAGE_ENDPOINT", "STORAGE_BUCKET", "STORAGE_ACCESS_KEY_ID", "STORAGE_SECRET_ACCESS_KEY", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM"];
+const CONTAINER_SETTINGS = ["DATABASE_URL", "APP_URL", "CORS_ORIGINS", "STORAGE_ENDPOINT", "STORAGE_BUCKET", "STORAGE_ACCESS_KEY_ID", "STORAGE_SECRET_ACCESS_KEY", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM", "TWO_FACTOR_KEY"];
 const NEVER_LIVE = ["SAMPLE_STAFF_PASSWORD", "SAMPLE_TRAVELER_PASSWORD", "BOOTSTRAP_ADMIN_PASSWORD"];
 
 function run(command, args, env = {}) {
@@ -63,6 +63,8 @@ if (target === "check") {
   wrangler("whoami");
 } else if (target === "database") {
   run("pnpm", ["db:migrate:deploy"], { DATABASE_URL: settings(["DATABASE_URL"]).DATABASE_URL });
+} else if (target === "test-hospital") {
+  run("pnpm", ["--filter", "@vitalsgo/api", "db:add-sample-hospital"], { DATABASE_URL: settings(["DATABASE_URL"]).DATABASE_URL });
 } else if (target === "first-admin") {
   const { DATABASE_URL } = settings(["DATABASE_URL"]);
   const email = await ask("Admin email (a real one you can open): ");
@@ -86,5 +88,5 @@ if (target === "check") {
   run("pnpm", ["--filter", `@vitalsgo/${SITES[target]}`, "build"], { STATIC_SITE: "1", NEXT_TELEMETRY_DISABLED: "1" });
   wrangler("deploy", "-c", `${target}.wrangler.jsonc`, "--var", `API_ORIGIN:${API_ORIGIN}`);
 } else {
-  stop("Choose one: check, database, first-admin, api, web, hospital or admin.");
+  stop("Choose one: check, database, first-admin, test-hospital, api, web, hospital or admin.");
 }

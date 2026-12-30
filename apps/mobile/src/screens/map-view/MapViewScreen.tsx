@@ -1,90 +1,55 @@
-import { useEffect, useMemo, useState } from "react";
-import { router, useLocalSearchParams } from "expo-router";
-import { Pressable, SafeAreaView, ScrollView, Text, View } from "react-native";
-import { formatFreshness, searchHealthcare, type SearchResults } from "@/screens/healthcare-search/search-service";
-import { sanitizeSearchQuery } from "@/screens/healthcare-search/search-query";
-import { visibleSearchResults } from "@/screens/search-results/result-filter";
-import { selectedFacility } from "./map-view-state";
-import { styles } from "./map-view.styles";
+import { useState } from "react";
+import { Linking } from "react-native";
+import * as Location from "expo-location";
+import { router } from "expo-router";
+import { createApiClient, type MapPoint } from "@vitalsgo/api-client";
+import { HospitalMap } from "@/components/HospitalMap";
+import { Action, Body, Card, Message, Note, Page, Section } from "@/components/Page";
+import { apiBaseUrl } from "@/utils/api-base-url";
+import { useAction } from "@/utils/use-request";
+import { distanceText, onMap, type NearbyHospital } from "./map-view-state";
+
+type Found = { items: NearbyHospital[]; configured: boolean; failedSources?: string[] };
+
+async function findNearby(): Promise<{ center: MapPoint; items: NearbyHospital[] }> {
+  const permission = await Location.requestForegroundPermissionsAsync();
+  if (!permission.granted) throw new Error("VitalsGo needs your location to find hospitals near you. You can allow it in your phone’s settings.");
+  const position = await Location.getLastKnownPositionAsync({ maxAge: 300_000 }) ?? await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+  const center = { lat: position.coords.latitude, lng: position.coords.longitude };
+  const baseUrl = apiBaseUrl();
+  if (!baseUrl) throw new Error("VitalsGo is not connected to its server.");
+  const found = await createApiClient({ baseUrl }).nearby.facilities<Found>({ ...center, radiusMeters: 7500 });
+  if (!found.configured || (found.items.length === 0 && found.failedSources?.length)) throw new Error("Nearby hospitals could not be loaded right now. Please try again later.");
+  return { center, items: found.items };
+}
 
 export function MapViewScreen() {
-  const params = useLocalSearchParams<{ q?: string | string[]; specialtyId?: string | string[]; specialtyName?: string | string[] }>();
-  const query = sanitizeSearchQuery(Array.isArray(params.q) ? params.q[0] ?? "" : params.q ?? "");
-  const specialtyId = Array.isArray(params.specialtyId) ? params.specialtyId[0] : params.specialtyId;
-  const specialtyName = Array.isArray(params.specialtyName) ? params.specialtyName[0] : params.specialtyName;
-  const [results, setResults] = useState<SearchResults | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ center: MapPoint; items: NearbyHospital[] } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [retryCount, setRetryCount] = useState(0);
+  const { busy, error, setError, run } = useAction();
+  const search = () => run(async () => { setSelectedId(null); setResult(await findNearby()); });
+  const open = (url: string) => void Linking.openURL(url).catch(() => setError("That could not be opened on this phone."));
+  const places = result ? onMap(result.items) : [];
+  // The chosen hospital comes first, so it is seen without scrolling.
+  const list = result ? [...result.items].sort((a, b) => Number(b.id === selectedId) - Number(a.id === selectedId)) : [];
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    searchHealthcare(query, controller.signal, { specialtyId: specialtyId || undefined })
-      .then(setResults)
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Search is unavailable. Check your connection and retry.");
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [query, specialtyId, retryCount]);
-
-  const facilities = useMemo(
-    () => results ? visibleSearchResults(results, "facilities", specialtyName || null).hospitals : [],
-    [results, specialtyName]
-  );
-  const selected = selectedFacility(facilities, selectedId);
-  const retry = () => { setResults(null); setRetryCount((count) => count + 1); };
-
-  return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back to search results" onPress={() => router.back()} style={styles.back}><Text style={styles.link}>‹ Back</Text></Pressable>
-          <Text accessibilityRole="header" style={styles.title}>Map view</Text>
-        </View>
-        <Text style={styles.query}>Facilities for “{query}”</Text>
-        {results ? <Text style={styles.freshness}>{formatFreshness(results.fetchedAt)}</Text> : null}
-
-        <View style={styles.unavailable}>
-          <Text accessibilityRole="header" style={styles.unavailableTitle}>Map unavailable</Text>
-          <Text style={styles.body}>This build has no configured map provider or API key, and facility results do not include coordinates. Pins cannot be shown.</Text>
-          <Text style={styles.note}>Your device location has not been requested. You can browse the facility list without sharing it.</Text>
-        </View>
-
-        {loading ? <Text accessibilityLiveRegion="polite" style={styles.note}>Loading facility list…</Text> : null}
-        {error ? <><Text accessibilityRole="alert" style={styles.error}>Search is unavailable. Check your connection and retry.</Text><Pressable accessibilityRole="button" onPress={retry} style={styles.retry}><Text style={styles.link}>Retry facility search</Text></Pressable></> : null}
-
-        {!loading && !error && facilities.length === 0 ? <Text style={styles.empty}>No facility listings are available for this search. Return to results to review doctors or try another search.</Text> : null}
-        {!loading && !error && facilities.length > 0 ? (
-          <>
-            <Text accessibilityRole="header" style={styles.section}>Facility list alternative</Text>
-            {facilities.map((facility) => (
-              <Pressable key={facility.id} accessibilityRole="button" accessibilityState={{ selected: selectedId === facility.id }} accessibilityLabel={`Preview ${facility.name}`} onPress={() => setSelectedId(facility.id)} style={[styles.facility, selectedId === facility.id && styles.facilitySelected]}>
-                <Text style={styles.facilityName}>{facility.name}</Text>
-                <Text style={styles.body}>{facility.address} · {facility.city}</Text>
-                {facility.specialties.length > 0 ? <Text style={styles.body}>Specialties: {facility.specialties.join(", ")}</Text> : null}
-                <Text style={styles.selectHint}>{selectedId === facility.id ? "Selected for preview" : "Select to preview"}</Text>
-              </Pressable>
-            ))}
-          </>
-        ) : null}
-
-        {selected ? (
-          <View accessibilityLiveRegion="polite" style={styles.preview}>
-            <Text accessibilityRole="header" style={styles.section}>Selected facility</Text>
-            <Text style={styles.facilityName}>{selected.name}</Text>
-            <Text style={styles.body}>{selected.address} · {selected.city}</Text>
-            {selected.specialties.length > 0 ? <Text style={styles.body}>Specialties: {selected.specialties.join(", ")}</Text> : null}
-            <Text style={styles.note}>Location is from the facility listing. It has not been placed or verified on a map.</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel={`View details for ${selected.name}`} onPress={() => router.push({ pathname: "/hospital-clinic-details/[hospitalId]", params: { hospitalId: selected.id } })} style={styles.previewAction}>
-              <Text style={styles.previewActionText}>View facility details</Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
-  );
+  return <Page title="Hospitals near you" intro="Real hospitals from public map listings within 7.5 km.">
+    <Note>Your location is used only when you tap the button. VitalsGo asks a map service for hospitals without saying who you are. These listings are not checked by VitalsGo and cannot be booked here.</Note>
+    <Action label={busy ? "Finding hospitals…" : result ? "Search again" : "Use my location"} disabled={busy} onPress={() => void search()} />
+    <Message error={error} />
+    {result && places.length > 0 ? <HospitalMap center={result.center} places={places} selectedId={selectedId} onSelect={setSelectedId} /> : null}
+    {result ? <Section>{result.items.length === 0 ? "No hospitals found within 7.5 km" : `${result.items.length} hospitals`}</Section> : null}
+    {list.map((item) => {
+      const number = places.findIndex((place) => place.id === item.id) + 1;
+      return <Card key={item.id} tone={item.id === selectedId ? "teal" : "plain"}>
+        <Body strong>{`${number ? `${number}. ` : ""}${item.name}`}</Body>
+        <Body>{[distanceText(item.distanceMeters), item.address].filter(Boolean).join(" · ")}</Body>
+        <Note>{`From ${item.sourceLabel}. Not checked by VitalsGo.`}</Note>
+        {item.location ? <Action label="Get directions" kind="secondary" onPress={() => open(`https://www.google.com/maps/search/?api=1&query=${item.location!.lat},${item.location!.lng}`)} /> : null}
+        {item.phone ? <Action label={`Call ${item.phone}`} kind="secondary" onPress={() => open(`tel:${item.phone!.replace(/[^+\d]/g, "")}`)} /> : null}
+      </Card>;
+    })}
+    <Section>Want to book?</Section>
+    <Action label="Hospitals you can book" kind="secondary" onPress={() => router.push("/(tabs)/find-care")} />
+  </Page>;
 }

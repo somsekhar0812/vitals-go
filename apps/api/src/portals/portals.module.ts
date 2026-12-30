@@ -4,7 +4,6 @@ import { NotificationsModule } from "../notifications/notifications.module.js";
 import { AdminPortalController } from "./admin-portal.controller.js";
 import { PropertyPortalController } from "./property-portal.controller.js";
 import { ProviderPortalController } from "./provider-portal.controller.js";
-import { SupportTicketsController } from "./support-tickets.controller.js";
 
 @Module({
   imports: [AuthModule, NotificationsModule],
@@ -12,7 +11,6 @@ import { SupportTicketsController } from "./support-tickets.controller.js";
     ProviderPortalController,
     PropertyPortalController,
     AdminPortalController,
-    SupportTicketsController,
   ],
 })
 export class PortalsModule {}

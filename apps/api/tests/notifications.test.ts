@@ -2,11 +2,12 @@ import { DOCTOR_A, HOSPITAL_A, integration, uniqueEmail } from "./integration.js
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { MailService } from "../src/notifications/mail.service.js";
+import type { PushService } from "../src/notifications/push.service.js";
 import { NotificationsService } from "../src/notifications/notifications.service.js";
 
 const prisma = new PrismaService();
 const send = vi.fn().mockResolvedValue("SENT");
-const service = new NotificationsService(prisma, { configured: true, send } as unknown as MailService);
+const service = new NotificationsService(prisma, { configured: true, send } as unknown as MailService, { send: vi.fn().mockResolvedValue("SKIPPED") } as unknown as PushService);
 
 it("never sends mail when email is not configured", async () => {
   expect(await new MailService().send("person@vitalsgo.example", "x", "y")).toBe("SKIPPED");

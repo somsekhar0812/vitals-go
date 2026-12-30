@@ -5,6 +5,7 @@ const staticSite = process.env.STATIC_SITE === "1";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  transpilePackages: ["@vitalsgo/web-ui"],
   reactStrictMode: true,
   ...(staticSite ? { output: "export" as const, distDir: ".next-static" } : {
   async headers() {

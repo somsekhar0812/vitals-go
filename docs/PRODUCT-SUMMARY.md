@@ -40,7 +40,7 @@ Places to stay may come later. The pilot covers hospitals only.
 | Accounts, requests and staff responses are saved in a real database | Bookable hospitals, doctors, and slots are samples |
 | Double booking is blocked | No real hospital is connected |
 | Staff see only their own hospital's requests and documents shared with it | Medical Locker is for test files only until scanning, legal and security reviews are done |
-| Nearby search can list real hospitals from Google | Those hospitals are not verified by VitalsGo and cannot be booked |
+| Nearby search shows real hospitals on a map, from Google or OpenStreetMap | Those hospitals are not verified by VitalsGo and cannot be booked |
 | Email confirmation, password reset and appointment emails, once a mail server is set up | Payments, phone codes and SMS are not available |
 | Account deletion | The government doctor registry is not connected; hospitals enter doctors by hand |
 

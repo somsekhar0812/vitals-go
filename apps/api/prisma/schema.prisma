@@ -118,6 +118,9 @@ model User {
   providerMemberships    ProviderMembership[]
   auditEvents            AccessAuditLog[]          @relation("AuditActor")
   verificationSubmitted  VerificationApplication[] @relation("VerificationSubmitter")
+  twoFactor              TwoFactor?
+  pushDevices            PushDevice[]
+  healthCardShares       HealthCardShare[]
 
   @@index([status, createdAt])
   @@map("users")
@@ -139,16 +142,62 @@ model TravelerProfile {
 }
 
 model UserSession {
-  id        String    @id @default(uuid()) @db.Uuid
-  userId    String    @db.Uuid
-  tokenHash String    @unique
-  expiresAt DateTime  @db.Timestamptz(6)
-  revokedAt DateTime? @db.Timestamptz(6)
-  createdAt DateTime  @default(now()) @db.Timestamptz(6)
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id          String       @id @default(uuid()) @db.Uuid
+  userId      String       @db.Uuid
+  tokenHash   String       @unique
+  expiresAt   DateTime     @db.Timestamptz(6)
+  revokedAt   DateTime?    @db.Timestamptz(6)
+  createdAt   DateTime     @default(now()) @db.Timestamptz(6)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pushDevices PushDevice[]
 
   @@index([userId, expiresAt])
   @@map("user_sessions")
+}
+
+/// Sign-in codes from an authenticator app. The secret is encrypted with TWO_FACTOR_KEY.
+model TwoFactor {
+  userId             String    @id @db.Uuid
+  secret             String
+  /// Empty until the person has entered one correct code.
+  enabledAt          DateTime? @db.Timestamptz(6)
+  /// The last accepted 30-second step, so a code cannot be used twice.
+  lastStep           Int       @default(0)
+  recoveryCodeHashes String[]  @default([])
+  createdAt          DateTime  @default(now()) @db.Timestamptz(6)
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("two_factor")
+}
+
+/// A phone that gets notifications while its sign-in is active.
+model PushDevice {
+  id        String      @id @default(uuid()) @db.Uuid
+  userId    String      @db.Uuid
+  sessionId String      @db.Uuid
+  token     String      @unique
+  createdAt DateTime    @default(now()) @db.Timestamptz(6)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session   UserSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_devices")
+}
+
+/// A short-lived QR code showing details the traveler chose. Only the hash is stored.
+model HealthCardShare {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  tokenHash    String    @unique
+  fields       String[]
+  expiresAt    DateTime  @db.Timestamptz(6)
+  viewCount    Int       @default(0)
+  lastViewedAt DateTime? @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("health_card_shares")
 }
 
 enum EmailTokenPurpose {
@@ -321,6 +370,7 @@ model Appointment {
   doctor         Doctor             @relation(fields: [doctorId], references: [id], onDelete: Restrict)
   slot           AppointmentSlot?   @relation(fields: [slotId], references: [id], onDelete: SetNull)
   events         AppointmentEvent[]
+  review         Review?
 
   @@unique([travelerId, idempotencyKey])
   @@index([travelerId, createdAt])
@@ -342,21 +392,23 @@ model AppointmentEvent {
 }
 
 model MedicalDocument {
-  id           String            @id @default(uuid()) @db.Uuid
-  ownerId      String            @db.Uuid
-  title        String
-  category     String
-  storageKey   String            @unique
-  mimeType     String
-  sizeBytes    BigInt
-  sourceName   String?
-  documentDate DateTime?         @db.Date
-  notes        String?
-  uploadedAt   DateTime          @default(now()) @db.Timestamptz(6)
-  deletedAt    DateTime?         @db.Timestamptz(6)
-  owner        User              @relation("DocumentOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  consentLinks ConsentDocument[]
-  auditLogs    AccessAuditLog[]
+  id             String            @id @default(uuid()) @db.Uuid
+  ownerId        String            @db.Uuid
+  title          String
+  category       String
+  storageKey     String            @unique
+  mimeType       String
+  sizeBytes      BigInt
+  sourceName     String?
+  documentDate   DateTime?         @db.Date
+  notes          String?
+  uploadedAt     DateTime          @default(now()) @db.Timestamptz(6)
+  /// When a virus scanner passed the file. Empty if no scanner was connected.
+  virusScannedAt DateTime?         @db.Timestamptz(6)
+  deletedAt      DateTime?         @db.Timestamptz(6)
+  owner          User              @relation("DocumentOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  consentLinks   ConsentDocument[]
+  auditLogs      AccessAuditLog[]
 
   @@index([ownerId, uploadedAt])
   @@index([ownerId, category])
@@ -646,8 +698,17 @@ model SupportTicketMessage {
   @@map("support_ticket_messages")
 }
 
+enum ReviewStatus {
+  PENDING
+  PUBLISHED
+  REJECTED
+}
+
 model Review {
   id              String         @id @default(uuid()) @db.Uuid
+  /// One review for each completed visit.
+  appointmentId   String?        @unique @db.Uuid
+  status          ReviewStatus   @default(PENDING)
   travelerId      String         @db.Uuid
   hospitalId      String?        @db.Uuid
   accommodationId String?        @db.Uuid
@@ -657,7 +718,9 @@ model Review {
   traveler        User           @relation(fields: [travelerId], references: [id], onDelete: Restrict)
   hospital        Hospital?      @relation(fields: [hospitalId], references: [id], onDelete: SetNull)
   accommodation   Accommodation? @relation(fields: [accommodationId], references: [id], onDelete: SetNull)
+  appointment     Appointment?   @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
 
+  @@index([status, createdAt])
   @@index([hospitalId, createdAt])
   @@index([accommodationId, createdAt])
   @@index([travelerId, createdAt])

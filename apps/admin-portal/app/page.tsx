@@ -1,9 +1,11 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { ApiClientError, createApiClient } from "@vitalsgo/api-client";
+import { ApiClientError, createApiClient, websiteSession } from "@vitalsgo/api-client";
+import { CodeField, needsCode, TwoStepSettings } from "@vitalsgo/web-ui";
+import { SupportThread } from "../components/SupportThread";
 
-type Section = "Overview" | "Doctors" | "Organizations" | "Staff" | "Support";
+type Section = "Overview" | "Doctors" | "Organizations" | "Staff" | "Reviews" | "Support" | "Security";
 type PendingDoctor = {
   id: string;
   name: string;
@@ -37,6 +39,19 @@ type Dashboard = {
   openTickets: number;
   dataSource: string;
 };
+type StaffLogin = {
+  id: string;
+  email: string | null;
+  role: string;
+  organization: { name: string; city: string } | null;
+  twoFactorEnabled: boolean;
+};
+type PendingReview = {
+  id: string;
+  rating: number;
+  comment: string | null;
+  hospital: { name: string; city: string } | null;
+};
 type Ticket = {
   id: string;
   subject: string;
@@ -57,9 +72,7 @@ const cardStyle = {
 const buttonStyle = { marginRight: 8, marginBottom: 8 } as const;
 
 export default function AdminPortal() {
-  const api = useMemo(() => createApiClient({
-    getAccessToken: () => localStorage.getItem("vitalsgo.accessToken") ?? undefined,
-  }), []);
+  const api = useMemo(() => createApiClient({ website: "admin" }), []);
   const [signedIn, setSignedIn] = useState(false);
   const [section, setSection] = useState<Section>("Overview");
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
@@ -68,6 +81,9 @@ export default function AdminPortal() {
   const [verifications, setVerifications] = useState<Verification[]>([]);
   const [organizationType, setOrganizationType] = useState<"hospital" | "accommodation">("hospital");
   const [doctors, setDoctors] = useState<PendingDoctor[]>([]);
+  const [staff, setStaff] = useState<StaffLogin[]>([]);
+  const [reviews, setReviews] = useState<PendingReview[]>([]);
+  const [askCode, setAskCode] = useState(false);
   const [message, setMessage] = useState("");
   const [authError, setAuthError] = useState("");
   const [dataError, setDataError] = useState("");
@@ -77,24 +93,28 @@ export default function AdminPortal() {
     setLoading(true);
     setDataError("");
     try {
-      const [summary, support, directory, applications, waiting] = await Promise.all([
+      const [summary, support, directory, applications, waiting, logins, newReviews] = await Promise.all([
         api.admin.dashboard<Dashboard>(),
         api.admin.supportTickets<{ items: Ticket[] }>(),
         api.admin.organizations<{ hospitals: Organization[]; accommodations: Organization[] }>(),
         api.admin.verificationApplications<{ items: Verification[] }>(),
         api.admin.doctors<{ items: PendingDoctor[] }>(),
+        api.admin.staff<{ items: StaffLogin[] }>(),
+        api.admin.reviews<{ items: PendingReview[] }>(),
       ]);
       setDashboard(summary);
       setTickets(support.items);
       setOrganizations(directory);
       setVerifications(applications.items);
       setDoctors(waiting.items);
+      setStaff(logins.items);
+      setReviews(newReviews.items);
       setSignedIn(true);
     } catch (reason) {
       // Only a rejected session signs the administrator out, not a network problem.
       if (reason instanceof ApiClientError && [401, 403].includes(reason.statusCode)) {
         setSignedIn(false);
-        localStorage.removeItem("vitalsgo.accessToken");
+        websiteSession.forget();
       }
       setDataError(reason instanceof ApiClientError
         ? reason.message
@@ -105,7 +125,7 @@ export default function AdminPortal() {
   }
 
   useEffect(() => {
-    if (localStorage.getItem("vitalsgo.accessToken")) void loadData();
+    if (websiteSession.exists()) void websiteSession.upgrade(api).then(loadData);
   }, []);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
@@ -115,19 +135,22 @@ export default function AdminPortal() {
     const form = new FormData(event.currentTarget);
     try {
       const session = await api.auth.login<{
-        accessToken: string;
         access?: { platformRole: string };
       }>({
         email: String(form.get("email") ?? "").trim(),
         password: String(form.get("password") ?? ""),
+        ...(form.get("code") ? { code: String(form.get("code")).trim() } : {}),
       });
       if (session.access?.platformRole !== "ADMIN") {
+        await api.auth.logout().catch(() => undefined);
         throw new Error("This account is not authorized for the VitalsGo admin portal.");
       }
-      localStorage.setItem("vitalsgo.accessToken", session.accessToken);
+      websiteSession.remember();
+      setAskCode(false);
       await loadData();
     } catch (reason) {
-      localStorage.removeItem("vitalsgo.accessToken");
+      websiteSession.forget();
+      if (needsCode(reason)) setAskCode(true);
       setAuthError(reason instanceof ApiClientError || reason instanceof Error
         ? reason.message
         : "Admin sign-in failed.");
@@ -207,11 +230,37 @@ export default function AdminPortal() {
         role: form.get("role"),
       });
       formElement.reset();
+      await loadData();
       setMessage("Staff login created. Give them the password privately. They can choose their own with “Forgot password” on the traveler website.");
     } catch (reason) {
       setDataError(reason instanceof ApiClientError
         ? reason.message
         : "The staff login could not be created.");
+    }
+  }
+
+  async function removeStaff(login: StaffLogin) {
+    if (!window.confirm(`Remove the login ${login.email} from ${login.organization?.name ?? "this organization"}? They will be signed out straight away.`)) return;
+    setDataError("");
+    setMessage("");
+    try {
+      await api.admin.removeStaff(login.id);
+      await loadData();
+      setMessage(`${login.email} can no longer sign in.`);
+    } catch (reason) {
+      setDataError(reason instanceof ApiClientError ? reason.message : "The login could not be removed.");
+    }
+  }
+
+  async function checkReview(review: PendingReview, status: "PUBLISHED" | "REJECTED") {
+    setDataError("");
+    setMessage("");
+    try {
+      await api.admin.checkReview(review.id, status);
+      await loadData();
+      setMessage(status === "PUBLISHED" ? "The review is now shown to travelers." : "The review was rejected and will not be shown.");
+    } catch (reason) {
+      setDataError(reason instanceof ApiClientError ? reason.message : "The decision could not be saved.");
     }
   }
 
@@ -224,7 +273,7 @@ export default function AdminPortal() {
         return;
       }
     }
-    localStorage.removeItem("vitalsgo.accessToken");
+    websiteSession.forget();
     setSignedIn(false);
     setDashboard(null);
     setTickets([]);
@@ -242,6 +291,7 @@ export default function AdminPortal() {
           <form onSubmit={signIn}>
             <label style={{ display: "grid", gap: 6, marginBottom: 14 }}>Work email<input name="email" type="email" autoComplete="username" required /></label>
             <label style={{ display: "grid", gap: 6, marginBottom: 14 }}>Password<input name="password" type="password" autoComplete="current-password" required /></label>
+            {askCode && <div style={{ marginBottom: 14 }}><CodeField /></div>}
             <button type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
           </form>
         </section>
@@ -256,7 +306,7 @@ export default function AdminPortal() {
         <button type="button" onClick={() => void signOut()}>Sign out</button>
       </header>
       <nav aria-label="Admin portal" style={{ marginBottom: 16 }}>
-        {(["Overview", "Doctors", "Organizations", "Staff", "Support"] as Section[]).map((item) => <button key={item} type="button" style={buttonStyle} aria-current={section === item ? "page" : undefined} onClick={() => { setSection(item); setMessage(""); }}>{item}{item === "Doctors" && doctors.length > 0 ? ` (${doctors.length})` : ""}</button>)}
+        {(["Overview", "Doctors", "Organizations", "Staff", "Reviews", "Support", "Security"] as Section[]).map((item) => <button key={item} type="button" style={buttonStyle} aria-current={section === item ? "page" : undefined} onClick={() => { setSection(item); setMessage(""); }}>{item}{item === "Doctors" && doctors.length > 0 ? ` (${doctors.length})` : ""}{item === "Reviews" && reviews.length > 0 ? ` (${reviews.length})` : ""}</button>)}
         <button type="button" style={buttonStyle} onClick={() => void loadData()} disabled={loading}>Refresh</button>
       </nav>
       {dataError && <p role="alert">{dataError}</p>}
@@ -272,6 +322,24 @@ export default function AdminPortal() {
           <p>{doctor.source === "government_registry" ? `Details from the government registry (${doctor.hprId})` : "Details typed in by the hospital"}</p>
           <button type="button" style={buttonStyle} onClick={() => void reviewDoctor(doctor, "VERIFIED")}>Approve</button>
           <button type="button" style={buttonStyle} onClick={() => void reviewDoctor(doctor, "REJECTED")}>Reject</button>
+        </article>)}
+      </section>}
+      {section === "Security" && <TwoStepSettings api={api} />}
+      {section === "Reviews" && <section style={cardStyle}>
+        <h2>Reviews waiting to be checked</h2>
+        <p>Reject a review that names a person, describes someone’s health, or is abusive. Do not reject one only because it is negative.</p>
+        {reviews.length === 0 ? <p>No reviews are waiting.</p> : reviews.map((review) => <article key={review.id} style={{ borderTop: "1px solid var(--vg-border)", padding: "14px 0" }}>
+          <strong>{review.hospital?.name ?? "Hospital"}</strong> · {review.rating} of 5 stars
+          <p style={{ whiteSpace: "pre-wrap" }}>{review.comment ?? "No comment"}</p>
+          <button type="button" style={buttonStyle} onClick={() => void checkReview(review, "PUBLISHED")}>Publish</button>
+          <button type="button" style={buttonStyle} onClick={() => void checkReview(review, "REJECTED")}>Reject</button>
+        </article>)}
+      </section>}
+      {section === "Staff" && <section style={cardStyle}>
+        <h2>Staff logins</h2>
+        {staff.length === 0 ? <p>No staff logins yet.</p> : staff.map((login) => <article key={login.id} style={{ borderTop: "1px solid var(--vg-border)", padding: "14px 0", display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between", alignItems: "center" }}>
+          <div><strong>{login.email}</strong><p style={{ margin: 0 }}>{login.organization?.name ?? "Organization"} · {login.role.toLowerCase()} · two-step sign-in {login.twoFactorEnabled ? "on" : "off"}</p></div>
+          <button type="button" onClick={() => void removeStaff(login)}>Remove login</button>
         </article>)}
       </section>}
       {section === "Staff" && <section style={cardStyle}>
@@ -300,7 +368,7 @@ export default function AdminPortal() {
         {tickets.length === 0 ? <p>No support requests have been received.</p> : tickets.map((ticket) => <article key={ticket.id} style={{ borderTop: "1px solid var(--vg-border)", padding: "16px 0" }}>
           <h3>{ticket.subject}</h3>
           <p>{ticket.traveler}{ticket.email ? ` · ${ticket.email}` : ""} · {ticket.status.replaceAll("_", " ")}</p>
-          <p>{ticket.message}</p>
+          <SupportThread api={api} ticketId={ticket.id} latest={ticket.message} closed={ticket.status === "CLOSED"} onReplied={() => void loadData()} />
           <label>Update status <select value={ticket.status} onChange={(event) => void updateStatus(ticket, event.target.value as Ticket["status"])}>
             <option value="OPEN">Open</option><option value="IN_PROGRESS">In progress</option><option value="WAITING">Waiting</option><option value="RESOLVED">Resolved</option><option value="CLOSED">Closed</option>
           </select></label>

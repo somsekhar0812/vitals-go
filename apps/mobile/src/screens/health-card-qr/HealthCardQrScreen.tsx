@@ -1,46 +1,44 @@
-import { useCallback, useState } from "react";
-import { Pressable, SafeAreaView, ScrollView, Text, View } from "react-native";
-import { router, useFocusEffect } from "expo-router";
-import type { Profile } from "@vitalsgo/contracts";
-import { healthCardPurpose, qrPlaceholderLabel, summarizeHealthCardProfile } from "./health-card-qr.logic";
-import { healthCardProfileError, loadHealthCardProfile } from "./health-card-qr.service";
-import { styles } from "./health-card-qr.styles";
+import { useEffect, useState } from "react";
+import { router } from "expo-router";
+import { StyleSheet, Switch, Text, View } from "react-native";
+import { Action, Body, Card, Message, Note, Page, Section } from "@/components/Page";
+import { QrCode, type QrDrawing } from "@/components/QrCode";
+import { colors } from "@/theme/colors";
+import { authenticatedApi } from "@/utils/authenticated-api";
+import { useAction, useLoad } from "@/utils/use-request";
+import { cardChoices, openedText, type CardField, type CardStatus } from "./health-card-qr.logic";
 
 export function HealthCardQrScreen() {
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [retry, setRetry] = useState(0);
+  const { data: status, error: loadError, reload } = useLoad(async (signal) => (await authenticatedApi(signal)).healthCard.status<CardStatus>());
+  const { busy, error, run } = useAction();
+  const [fields, setFields] = useState<CardField[]>(["emergencyContact"]);
+  const [code, setCode] = useState<{ qr: QrDrawing; expiresAt: string } | null>(null);
 
-  useFocusEffect(useCallback(() => {
-    const controller = new AbortController();
-    setLoading(true); setError(null); setProfile(null);
-    loadHealthCardProfile(controller.signal)
-      .then(setProfile)
-      .catch((cause: unknown) => { if (!controller.signal.aborted) setError(healthCardProfileError(cause)); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [retry]));
+  // Shows when it is opened, and hides a code that has stopped working.
+  useEffect(() => {
+    if (!code) return;
+    const timer = setInterval(() => { if (new Date(code.expiresAt) <= new Date()) setCode(null); reload(); }, 15_000);
+    return () => clearInterval(timer);
+  }, [code, reload]);
 
-  const summary = profile ? summarizeHealthCardProfile(profile) : null;
-
-  return <SafeAreaView style={styles.safeArea}><ScrollView contentContainerStyle={styles.content}>
-    <Text accessibilityRole="header" style={styles.title}>Health card</Text>
-    <Text style={styles.intro}>A future way to share a secure access credential with a care provider.</Text>
-    {loading ? <Text accessibilityLiveRegion="polite" style={styles.note}>Loading your profile summary…</Text> : null}
-    {error ? <><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" disabled={loading} onPress={() => setRetry((count) => count + 1)} style={styles.action}><Text style={styles.actionText}>Retry</Text></Pressable></> : null}
-    {summary ? <>
-      <View style={styles.card}>
-        <Text style={styles.label}>Name</Text><Text style={styles.value}>{summary.fullName ?? "Not provided"}</Text>
-        <Text style={styles.label}>Preferred language</Text><Text style={styles.value}>{summary.language ?? "Not provided"}</Text>
-      </View>
-      <View accessible accessibilityLabel="QR prototype placeholder, not scannable and contains no access token" style={styles.qrPlaceholder}>
-        <Text style={styles.qrTitle}>{qrPlaceholderLabel}</Text>
-        <Text style={styles.qrSubtitle}>No access token or medical data is encoded.</Text>
-      </View>
-      <Text style={styles.notice}>PROTOTYPE ONLY · No secure health-card token service is configured. This placeholder cannot be scanned or used to access records.</Text>
-      <Text style={styles.note}>{healthCardPurpose}</Text>
-    </> : null}
-    <Pressable accessibilityRole="button" onPress={() => router.back()} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>Back to Profile</Text></Pressable>
-  </ScrollView></SafeAreaView>;
+  const create = () => run(async () => { setCode(await (await authenticatedApi()).healthCard.create(fields)); reload(); });
+  const stop = () => run(async () => { await (await authenticatedApi()).healthCard.stop(); setCode(null); reload(); });
+  return <Page title="Health card" intro="Show a few details to someone helping you.">
+    <Message error={error ?? loadError} />
+    {code ? <Card><View style={styles.center}><QrCode qr={code.qr} label="Your health card QR code" /></View><Body>{`Ask the person helping you to scan this with their phone camera. It works until ${new Date(code.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`}</Body></Card> : <>
+      <Section>Your name is always shown. What else?</Section>
+      {cardChoices.map(({ key, label }) => <View key={key} style={styles.choice}><Text style={styles.choiceText}>{label}</Text><Switch accessibilityLabel={`Show ${label.toLowerCase()}`} value={fields.includes(key)} onValueChange={(on) => setFields(on ? [...fields, key] : fields.filter((item) => item !== key))} trackColor={{ true: colors.secondary }} /></View>)}
+    </>}
+    {status?.active ? <Body>{openedText(status)}</Body> : null}
+    {!code ? <Action label={busy ? "Please wait…" : status?.active ? "Make a new code" : "Show my QR code"} disabled={busy} onPress={() => void create()} /> : null}
+    {status?.active ? <Action label="Stop this code now" kind="secondary" disabled={busy} onPress={() => void stop()} /> : null}
+    <Action label="Change my details" kind="secondary" onPress={() => router.push("/traveler-profile-and-preferences")} />
+    <Note>Anyone who scans the code can see these details for 15 minutes. It never opens your medical documents. To share a document, use Medical Locker.</Note>
+  </Page>;
 }
+
+const styles = StyleSheet.create({
+  center: { alignItems: "center" },
+  choice: { minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: colors.border },
+  choiceText: { color: colors.text, fontSize: 15 },
+});

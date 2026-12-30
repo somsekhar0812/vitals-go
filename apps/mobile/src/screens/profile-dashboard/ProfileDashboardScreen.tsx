@@ -16,6 +16,7 @@ const links = [
   { title: "Emergency information card", route: "/emergency-information-card", icon: "emergency" },
   { title: "Notifications", route: "/notifications", icon: "notifications" },
   { title: "Profile and preferences", route: "/traveler-profile-and-preferences", icon: "preferences" },
+  { title: "Privacy", route: "/privacy", icon: "locker" },
   { title: "Help and account controls", route: "/help-account-controls", icon: "help" },
 ] as const;
 

@@ -3,7 +3,6 @@ import {
   Body,
   Controller,
   Get,
-  NotFoundException,
   Param,
   Post,
   Req,
@@ -11,8 +10,10 @@ import {
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Request } from "express";
 import type { AuthenticatedPrincipal } from "../auth/auth.guard.js";
+import { RateLimiter, SUPPORT_MESSAGES } from "../common/rate-limiter.service.js";
 import { UuidParamPipe } from "../common/uuid.pipe.js";
 import { PrismaService } from "../database/prisma.service.js";
+import { SupportService } from "./support.service.js";
 
 interface AuthenticatedRequest extends Request {
   user: AuthenticatedPrincipal;
@@ -22,7 +23,11 @@ interface AuthenticatedRequest extends Request {
 @ApiBearerAuth()
 @Controller("support-tickets")
 export class SupportTicketsController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly support: SupportService,
+    private readonly limits: RateLimiter,
+  ) {}
 
   @Post()
   @ApiOperation({ summary: "Create a support ticket for the authenticated traveler" })
@@ -44,6 +49,7 @@ export class SupportTicketsController {
     }
     const subject = this.requiredText(body.subject, "subject", 160, 3);
     const message = this.requiredText(body.message, "message", 5000, 1);
+    await this.limits.hit(SUPPORT_MESSAGES, request.user.id);
     const ticket = await this.prisma.$transaction(async (tx) => {
       const created = await tx.supportTicket.create({
         data: { userId: request.user.id, subject },
@@ -93,32 +99,18 @@ export class SupportTicketsController {
 
   @Get(":ticketId")
   @ApiOperation({ summary: "Read a support ticket owned by the authenticated user" })
-  async getMine(
+  getMine(
     @Req() request: AuthenticatedRequest,
     @Param("ticketId", UuidParamPipe) ticketId: string,
   ) {
-    const ticket = await this.prisma.supportTicket.findFirst({
-      where: { id: ticketId, userId: request.user.id },
-      include: {
-        messages: { orderBy: { createdAt: "asc" } },
-      },
-    });
-    if (!ticket) {
-      throw new NotFoundException({
-        code: "SUPPORT_TICKET_NOT_FOUND",
-        message: "Support ticket not found.",
-      });
-    }
-    return {
-      id: ticket.id,
-      subject: ticket.subject,
-      status: ticket.status,
-      messages: ticket.messages.map((message) => ({
-        body: message.body,
-        createdAt: message.createdAt.toISOString(),
-        isStaffReply: message.authorId !== request.user.id,
-      })),
-    };
+    return this.support.forTraveler(request.user.id, ticketId);
+  }
+
+  @Post(":ticketId/messages")
+  @ApiOperation({ summary: "Reply in your own support ticket" })
+  @ApiBody({ schema: { type: "object", required: ["message"], properties: { message: { type: "string", maxLength: 5000 } } } })
+  reply(@Req() request: AuthenticatedRequest, @Param("ticketId", UuidParamPipe) ticketId: string, @Body() body: unknown) {
+    return this.support.travelerReply(request.user.id, ticketId, body);
   }
 
   private asObject(input: unknown): Record<string, unknown> {

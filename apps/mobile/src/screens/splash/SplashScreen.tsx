@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { SafeAreaView, StyleSheet, Text, View } from "react-native";
 import { colors } from "@/theme/colors";
 import { BrandLogo } from "@/components/BrandLogo";
+import { registerForPush } from "@/utils/push";
 import { hasSavedSession, savedSessionHasEnded } from "@/utils/session";
 
 export function SplashScreen() {
@@ -15,6 +16,7 @@ export function SplashScreen() {
       // Open straight away; the server may need a minute to wake up.
       router.replace("/(tabs)/home");
       if (await savedSessionHasEnded()) router.replace("/sign-in");
+      else void registerForPush(false);
     });
     return () => { open = false; };
   }, []);

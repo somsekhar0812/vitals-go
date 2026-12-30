@@ -74,12 +74,14 @@ export class AccountDeletionService {
       await tx.accommodationBooking.updateMany({ where: { travelerId: id, status: "REQUESTED" }, data: { status: "CANCELLED" } });
       await tx.consent.updateMany({ where: { patientId: id, status: "ACTIVE" }, data: { status: "REVOKED", revokedAt: now } });
       await tx.medicalDocument.updateMany({ where: { ownerId: id }, data: { title: "Deleted document", sourceName: null, notes: null, documentDate: null } });
-      await tx.supportTicketMessage.updateMany({ where: { authorId: id }, data: { body: "[Removed: account deleted]" } });
+      await tx.supportTicketMessage.updateMany({ where: { ticket: { userId: id } }, data: { body: "[Removed: account deleted]" } });
       await tx.supportTicket.updateMany({ where: { userId: id }, data: { subject: "[Removed: account deleted]", status: "CLOSED" } });
       await tx.review.updateMany({ where: { travelerId: id }, data: { comment: null } });
       await tx.notification.deleteMany({ where: { userId: id } });
       await tx.notificationPreference.deleteMany({ where: { userId: id } });
       await tx.emailToken.deleteMany({ where: { userId: id } });
+      await tx.twoFactor.deleteMany({ where: { userId: id } });
+      await tx.healthCardShare.deleteMany({ where: { userId: id } });
       await tx.userSession.deleteMany({ where: { userId: id } });
       await tx.travelerProfile.deleteMany({ where: { userId: id } });
       await tx.accessAuditLog.create({ data: { actorId: id, resourceType: "user", resourceId: id, action: "DELETE_ACCOUNT" } });

@@ -124,6 +124,13 @@ export class ConsentsController {
     return this.consents.grant(request.user.id, body);
   }
 
+  @Post("revoke-all")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Stop all current sharing" })
+  revokeAll(@Req() request: AuthenticatedRequest) {
+    return this.consents.revokeAll(request.user.id);
+  }
+
   @Get(":consentId")
   @ApiOperation({ summary: "Read one sharing record" })
   get(@Req() request: AuthenticatedRequest, @Param("consentId", UuidParamPipe) id: string) {

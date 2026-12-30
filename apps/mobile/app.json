@@ -5,12 +5,26 @@
     "scheme": "vitalsgo",
     "plugins": [
       "expo-router",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#123B5D",
+          "defaultChannel": "updates"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "VitalsGo uses your location only to find hospitals near you, when you ask."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
     },
-    "version": "0.2.0",
+    "version": "0.3.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "ios": {
@@ -22,7 +36,10 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#00274D"
-      }
+      },
+      "blockedPermissions": [
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
     "owner": "omsekhar08s-team",
     "extra": {

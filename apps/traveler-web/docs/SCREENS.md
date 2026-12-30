@@ -4,15 +4,14 @@ This checklist follows the exact 32 screen names, order and 15 route groups in
 `vitalsgo/docs/design/SCREEN-REGISTRY.md`. The registry remains a design
 inventory; these statuses describe only what is present in this traveler UI.
 
-**Last checked:** 30 December 2026, against `components/TravelerApp.tsx` and a
+**Last checked:** 30 December 2026 (screens 24–31 on the `security-and-remaining-features` branch), against `components/TravelerApp.tsx` and a
 local browser and API run. This covers the traveler **web** app only, not
 `apps/mobile`.
 
 | Result | Screens | Count |
 | --- | --- | ---: |
-| Working | 1–19, 23–28, 30, 32 | 27 |
+| Working | 1–19, 23–32 | 29 |
 | Hidden: the pilot covers hospitals only | 20–22 | 3 |
-| Partial or not available | 29, 31 | 2 |
 
 "Working" means it works with synthetic sample data. No hospital, property or
 booking here is real.
@@ -24,7 +23,6 @@ booking here is real.
 - **Implemented — static:** complete, and needs no API.
 - **Hidden:** built and kept, but switched off by `STAYS_ENABLED` in
   `lib/features.ts`.
-- **Partial:** some of the screen works; the gap is stated.
 - **Not available:** the app shows "Not available yet" or has no link to it.
 
 ## Fifteen primary route groups
@@ -48,7 +46,7 @@ Explore, My Journey, Medical Locker and Profile.
 | 10 | `/journey` | 13, 19 | `journey`, `reschedule`, `trip` |
 | 11 | `/locker` | 14–18 | `locker` (list, details, sharing) |
 | 12 | `/stays` | 20–22 | `stay-search`, `stay-detail`, `stay-reservation`, `stay-confirmation` |
-| 13 | `/profile/settings` | 23–26, 29, 32 | `profile`, `settings`, `security`, `notifications`, `preferences`, `privacy`, `logout`, `deletion` |
+| 13 | `/profile/settings` | 23–26, 29, 32 | `profile`, `settings`, `security`, `notifications`, `preferences`, `privacy`, `health-card`, `health-card-view`, `logout`, `deletion` |
 | 14 | `/support` | 27–28 | `help`, `ticket`, `ticket-detail` |
 | 15 | `/safety-feedback` | 30–31 | `emergency`, `review` |
 
@@ -60,7 +58,7 @@ Explore, My Journey, Medical Locker and Profile.
 | 2 | Register/sign in | 2 | **Integrated.** Email/password accounts, emailed verification and password reset. An email is blocked after 5 failed sign-ins in 15 minutes. No phone codes. Email links need the SMTP settings. |
 | 3 | Personal profile setup | 3 | **Integrated.** Saves name, date of birth, language and emergency contact to the account. |
 | 4 | Home dashboard | 4 | **Implemented — static.** Same layout as the mobile app: emergency help, hospital search and quick links, for guests and signed-in travelers; no travel plan or live appointment summary. |
-| 5 | Search hospitals/doctors | 5 | **Integrated — synthetic data.** Pilot hospitals from `GET /api/hospitals` with a name/specialty filter. "Use my location" lists real, unverified and non-bookable hospitals from Google Places through the API; not tested in this check. No pagination controls. |
+| 5 | Search hospitals/doctors | 5 | **Integrated — synthetic data.** Pilot hospitals from `GET /api/hospitals` with a name/specialty filter. "Use my location" shows real, unverified and non-bookable hospitals on a map, from Google Places or OpenStreetMap. No pagination controls. |
 | 6 | Hospital results | 5 | **Integrated — synthetic data.** Labelled sample cards; no sort or advanced filters. |
 | 7 | Hospital details | 6 | **Integrated — synthetic data.** Hospital details and its doctors. |
 | 8 | Doctor profile | 7 | **Integrated — synthetic data.** In-person visits only; video is shown as unavailable. |
@@ -79,20 +77,20 @@ Explore, My Journey, Medical Locker and Profile.
 | 21 | Accommodation details | 12 | **Hidden.** Works with sample stays when switched on. |
 | 22 | Accommodation reservation/confirmation | 12 | **Hidden.** Works with sample stays when switched on. |
 | 23 | Profile/settings | 13 | **Integrated.** Saves name, language, emergency contact and accessibility choices. Email and phone cannot be changed; the interface stays in English. |
-| 24 | Security settings | 13 | **Integrated.** Confirm email and change password, which signs out other devices. No two-step verification. |
+| 24 | Security settings | 13 | **Integrated.** Confirm email, change password, which signs out other devices, and turn two-step sign-in on or off. |
 | 25 | Notifications | 13 | **Integrated.** Appointment updates from the API, also emailed to confirmed addresses. No SMS or push. |
 | 26 | Notification preferences | 13 | **Integrated.** One switch for appointment emails, on the Notifications screen. |
 | 27 | Help/support | 14 | **Integrated.** Help and Contact support open from Profile. Short built-in FAQ; no help content API. |
-| 28 | Support ticket details | 14 | **Integrated.** Tickets are saved and appear in the admin queue. The traveler sees the new ticket ID, but no ticket list, replies or status updates. |
-| 29 | Privacy/consent settings | 13 | **Partial.** Short privacy information only; no consent settings, and not an approved privacy policy. |
+| 28 | Support ticket details | 14 | **Integrated.** The traveler sees their tickets, status and replies, and can answer. Replies also arrive as a notification and email, without the text. |
+| 29 | Privacy/consent settings | 13 | **Integrated.** See and stop all sharing, download your data, and reach the other privacy choices. The text is not an approved privacy policy. |
 | 30 | Emergency information | 15 | **Implemented — static.** Opens from Home (no sign-in needed), Profile and Help. Shows India numbers 112, 108 and 102; these need review before release. |
-| 31 | Reviews/feedback | 15 | **Not available.** No API; no visible link. |
+| 31 | Reviews/feedback | 15 | **Integrated.** From a completed visit in My Journey. Shown on the hospital page after VitalsGo checks it. |
 | 32 | Sign out/account deletion | 13 | **Integrated.** Sign-out ends the session. Deletion needs the password, removes files and personal details, and cancels upcoming visits. |
 
 ## Known gaps
 
-- API routes still missing: help content and reviews.
-- Before real medical files: virus scanning, an approved privacy policy and an
+- API route still missing: help content.
+- Before real medical files: a connected virus scanner, an approved privacy policy and an
   independent security review.
 - Hospitals, slots, stays and prices need real partners before any booking can
   be described as confirmed.

@@ -21,6 +21,7 @@
     "cloud:web": "node scripts/cloud.mjs web",
     "cloud:hospital": "node scripts/cloud.mjs hospital",
     "cloud:admin": "node scripts/cloud.mjs admin",
+    "cloud:test-hospital": "node scripts/cloud.mjs test-hospital",
     "cloud:first-admin": "node scripts/cloud.mjs first-admin",
     "app:login": "cd apps/mobile && npx eas-cli@latest login",
     "app:android": "cd apps/mobile && npx eas-cli@latest build --platform android --profile preview"

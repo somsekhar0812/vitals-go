@@ -6,11 +6,17 @@ import type {
   ProfilePatch,
   PublicAppConfig,
 } from "@vitalsgo/contracts";
+import { websiteSession } from "./website-session.js";
+
+export * from "./map-tiles.js";
+export { websiteSession };
 
 export interface ApiClientOptions {
   baseUrl?: string;
   getAccessToken?: () => string | undefined;
   fetch?: typeof fetch;
+  /** Set by websites: the sign-in is then a cookie, and the server needs to know which website is asking. */
+  website?: "traveler" | "hospital" | "admin" | "property";
 }
 
 export class ApiClientError extends Error {
@@ -46,7 +52,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
       if (value) headers.set(key, value);
     }
     if (typeof init.body === "string") headers.set("content-type", "application/json");
-    const token = options.getAccessToken?.();
+    if (options.website) headers.set("x-vitalsgo-client", options.website);
+    const token = options.website ? websiteSession.oldKey() : options.getAccessToken?.();
     if (token) headers.set("authorization", `Bearer ${token}`);
 
     const response = await fetcher(url, { ...init, headers });
@@ -85,6 +92,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       register: <T>(body: unknown) => post<T>("/auth/register", body),
       login: <T>(body: unknown) => post<T>("/auth/login", body),
       logout: <T>() => post<T>("/auth/logout"),
+      moveToCookie: <T>() => post<T>("/auth/session/cookie"),
       forgotPassword: <T>(body: { email: string }) => post<T>("/auth/password/forgot", body),
       resetPassword: <T>(body: { token: string; password: string }) => post<T>("/auth/password/reset", body),
       changePassword: <T>(body: { currentPassword: string; newPassword: string }) =>
@@ -96,12 +104,26 @@ export function createApiClient(options: ApiClientOptions = {}) {
       get: () => get<Profile>("/me"),
       update: (body: ProfilePatch) => patch<Profile>("/me", body),
       updatePreferences: <T>(body: unknown) => patch<T>("/me/preferences", body),
+      exportData: <T>() => get<T>("/me/export"),
       delete: <T>(body: { password: string }) => post<T>("/me/delete", body),
+    },
+    twoFactor: {
+      status: <T>() => get<T>("/me/two-factor"),
+      setup: <T>(body: { password: string }) => post<T>("/me/two-factor/setup", body),
+      enable: <T>(body: { code: string }) => post<T>("/me/two-factor/enable", body),
+      disable: <T>(body: { password: string; code: string }) => post<T>("/me/two-factor/disable", body),
+    },
+    healthCard: {
+      create: <T>(fields: string[]) => post<T>("/health-card", { fields }),
+      status: <T>() => get<T>("/health-card"),
+      stop: () => del<void>("/health-card"),
+      open: <T>(token: string) => post<T>("/health-card/open", { token }),
     },
     hospitals: {
       list: <T>(query: PageQuery & { city?: string; specialtyId?: string; q?: string }) =>
         get<Page<T>>("/hospitals", query),
       get: <T>(hospitalId: string) => get<T>(`/hospitals/${id(hospitalId)}`),
+      reviews: <T>(hospitalId: string) => get<T>(`/hospitals/${id(hospitalId)}/reviews`),
       doctors: <T>(hospitalId: string, query?: PageQuery) =>
         get<Page<T>>(`/hospitals/${id(hospitalId)}/doctors`, query),
       services: <T>(hospitalId: string, query?: PageQuery) =>
@@ -147,6 +169,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       recipients: <T>() => get<T>("/consents/recipients"),
       grant: <T>(body: unknown) => post<T>("/consents", body),
       get: <T>(consentId: string) => get<T>(`/consents/${id(consentId)}`),
+      revokeAll: <T>() => post<T>("/consents/revoke-all"),
       revoke: <T>(consentId: string) => post<T>(`/consents/${id(consentId)}/revoke`),
       accessLog: <T>(consentId: string, query: PageQuery = {}) =>
         get<Page<T>>(`/consents/${id(consentId)}/access-log`, query),
@@ -165,6 +188,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
     notifications: {
       list: <T>(query: PageQuery = {}) => get<Page<T>>("/notifications", query),
+      registerDevice: <T>(token: string) => post<T>("/notifications/devices", { token }),
       markAllRead: <T>() => post<T>("/notifications/read"),
       preferences: <T>() => get<T>("/notifications/preferences"),
       updatePreferences: <T>(body: unknown) => patch<T>("/notifications/preferences", body),
@@ -176,6 +200,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       create: <T>(body: unknown) => post<T>("/support-tickets", body),
       listMine: <T>() => get<T>("/support-tickets/me"),
       get: <T>(ticketId: string) => get<T>(`/support-tickets/${id(ticketId)}`),
+      reply: <T>(ticketId: string, message: string) => post<T>(`/support-tickets/${id(ticketId)}/messages`, { message }),
     },
     admin: {
       dashboard: <T>() => get<T>("/admin/dashboard"),
@@ -189,6 +214,12 @@ export function createApiClient(options: ApiClientOptions = {}) {
       reviewDoctor: <T>(doctorId: string, status: "VERIFIED" | "REJECTED") =>
         patch<T>(`/admin/doctors/${id(doctorId)}`, { status }),
       createStaff: <T>(body: unknown) => post<T>("/admin/staff", body),
+      staff: <T>() => get<T>("/admin/staff"),
+      removeStaff: <T>(membershipId: string) => del<T>(`/admin/staff/${id(membershipId)}`),
+      reviews: <T>() => get<T>("/admin/reviews"),
+      checkReview: <T>(reviewId: string, status: "PUBLISHED" | "REJECTED") => patch<T>(`/admin/reviews/${id(reviewId)}`, { status }),
+      supportTicket: <T>(ticketId: string) => get<T>(`/admin/support-tickets/${id(ticketId)}`),
+      replyToTicket: <T>(ticketId: string, message: string) => post<T>(`/admin/support-tickets/${id(ticketId)}/messages`, { message }),
       supportTickets: <T>() => get<T>("/admin/support-tickets"),
       updateSupportTicket: <T>(ticketId: string, body: unknown) =>
         patch<T>(`/admin/support-tickets/${id(ticketId)}`, body),
@@ -228,7 +259,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
     reviews: {
       create: <T>(body: unknown) => post<T>("/reviews", body),
-      mine: <T>(query: PageQuery = {}) => get<Page<T>>("/reviews/me", query),
+      mine: <T>() => get<T>("/reviews/me"),
+      remove: (reviewId: string) => del<void>(`/reviews/${id(reviewId)}`),
     },
   };
 }

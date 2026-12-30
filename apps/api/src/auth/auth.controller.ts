@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -6,6 +7,7 @@ import {
   Patch,
   Post,
   Req,
+  Res,
 } from "@nestjs/common";
 import {
   ApiBearerAuth,
@@ -14,11 +16,12 @@ import {
   ApiResponse,
   ApiTags,
 } from "@nestjs/swagger";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import type { AuthenticatedPrincipal } from "./auth.guard.js";
 import { AccountEmailService } from "./account-email.service.js";
 import { AuthService } from "./auth.service.js";
 import { Public } from "./public.decorator.js";
+import { clearCookie, deliverSession, saveCookie, websiteCookie } from "./session-cookie.js";
 
 interface AuthenticatedRequest extends Request {
   user: AuthenticatedPrincipal;
@@ -54,8 +57,8 @@ export class AuthController {
       },
     },
   })
-  register(@Body() body: unknown, @Req() request: Request) {
-    return this.auth.register(body, clientIp(request));
+  async register(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    return deliverSession(request.headers, response, await this.auth.register(body, clientIp(request)));
   }
 
   @Public()
@@ -71,12 +74,26 @@ export class AuthController {
       properties: {
         email: { type: "string", format: "email" },
         password: { type: "string", minLength: 12, maxLength: 128 },
+        code: { type: "string", description: "Two-step sign-in code or recovery code; send it when the answer is TWO_FACTOR_REQUIRED" },
       },
     },
   })
   @ApiResponse({ status: 429, description: "Too many failed sign-ins for this email" })
-  login(@Body() body: unknown, @Req() request: Request) {
-    return this.auth.login(body, clientIp(request));
+  async login(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    return deliverSession(request.headers, response, await this.auth.login(body, clientIp(request)));
+  }
+
+  @ApiBearerAuth()
+  @Post("auth/session/cookie")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Move a website sign-in saved by an older version into a cookie that scripts cannot read" })
+  moveToCookie(@Req() request: AuthenticatedRequest, @Res({ passthrough: true }) response: Response) {
+    const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
+    if (!token || !websiteCookie(request.headers)) {
+      throw new BadRequestException({ code: "VALIDATION_ERROR", message: "Send the saved sign-in from a VitalsGo website." });
+    }
+    saveCookie(request.headers, response, token);
+    return { success: true };
   }
 
   @Public()
@@ -155,7 +172,9 @@ export class AuthController {
   @Post("auth/logout")
   @ApiBearerAuth()
   @ApiOperation({ summary: "Revoke the current session token" })
-  logout(@Req() request: AuthenticatedRequest) {
-    return this.auth.logout(request.user.id, request.user.sessionId);
+  async logout(@Req() request: AuthenticatedRequest, @Res({ passthrough: true }) response: Response) {
+    const result = await this.auth.logout(request.user.id, request.user.sessionId);
+    clearCookie(request.headers, response);
+    return result;
   }
 }

@@ -95,6 +95,11 @@ export function HospitalClinicDetailsScreen() {
 
             <Text accessibilityRole="header" style={styles.section}>Accessibility</Text>
             <Text style={styles.note}>Accessibility details are not separately provided by the facility API.</Text>
+            {data.reviews ? <>
+              <Text accessibilityRole="header" style={styles.section}>Reviews</Text>
+              <Text style={styles.body}>{data.reviews.average === null ? "No reviews yet." : `★ ${data.reviews.average} from ${data.reviews.total} ${data.reviews.total === 1 ? "visit" : "visits"}`}</Text>
+              {data.reviews.items.map((review) => <View key={review.id} style={styles.item}><Text style={styles.itemTitle}>{`${review.rating} of 5 stars`}</Text>{review.comment ? <Text style={styles.body}>{review.comment}</Text> : null}</View>)}
+            </> : null}
             {actionError ? <Text accessibilityRole="alert" style={styles.error}>{actionError}</Text> : null}
             <Text style={styles.source}>{hospital.isDemo ? "Sample hospital · not a real place" : "Checked by VitalsGo"}</Text>
           </>

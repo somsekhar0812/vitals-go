@@ -6,6 +6,7 @@ import { ConsentsService } from "../src/medical-records/consents.service.js";
 import { detectFileType, MAX_FILE_BYTES } from "../src/medical-records/file-type.js";
 import { MedicalDocumentsService } from "../src/medical-records/medical-documents.service.js";
 import { SharedRecordsController } from "../src/medical-records/medical-records.controller.js";
+import { VirusScanner } from "../src/medical-records/virus-scanner.service.js";
 import type { StorageService } from "../src/medical-records/storage.service.js";
 
 const PDF = Buffer.from("%PDF-1.7 synthetic test file");
@@ -17,7 +18,7 @@ const storage = {
   remove: vi.fn(async (key: string) => void files.delete(key)),
   downloadLink: vi.fn(async (key: string) => ({ url: `https://files.example/${key}`, expiresAt: "" })),
 };
-const documents = new MedicalDocumentsService(prisma, storage as unknown as StorageService, new RateLimiter(prisma));
+const documents = new MedicalDocumentsService(prisma, storage as unknown as StorageService, new RateLimiter(prisma), new VirusScanner());
 const consents = new ConsentsService(prisma);
 const shared = new SharedRecordsController(documents);
 const code = (value: string) => ({ response: { code: value } });

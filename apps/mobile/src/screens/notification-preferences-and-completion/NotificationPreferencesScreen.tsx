@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { router } from "expo-router";
 import { Platform, Pressable, SafeAreaView, ScrollView, Text, View } from "react-native";
-import * as Notifications from "expo-notifications";
+import { registerForPush } from "@/utils/push";
 import { completionRoute, notificationCategories, supportsOsNotifications } from "./notification-preferences";
 import { styles } from "./notification-preferences-and-completion.styles";
 
@@ -15,8 +15,8 @@ export function NotificationPreferencesScreen() {
     if (!supported || permission === "requesting") return;
     setPermission("requesting");
     try {
-      const result = await Notifications.requestPermissionsAsync();
-      setPermission(result.granted ? "granted" : "denied");
+      const result = await registerForPush(true);
+      setPermission(result === "on" ? "granted" : result === "unavailable" ? "error" : "denied");
     } catch {
       setPermission("error");
     }
@@ -49,7 +49,7 @@ export function NotificationPreferencesScreen() {
         </View>
 
         {permission === "granted" ? (
-          <Text accessibilityRole="text" style={styles.status}>Device permission is allowed. Notification delivery still depends on supported app features.</Text>
+          <Text accessibilityRole="text" style={styles.status}>This phone will get notifications while you are signed in.</Text>
         ) : null}
         {permission === "denied" ? (
           <Text accessibilityRole="text" style={styles.status}>Permission was not granted. VitalsGo remains available; you can change this later in device settings.</Text>
@@ -58,7 +58,7 @@ export function NotificationPreferencesScreen() {
           <Text accessibilityRole="text" style={styles.status}>OS notifications are not supported on this platform. You can still continue.</Text>
         ) : null}
         {permission === "error" ? (
-          <Text accessibilityRole="alert" style={styles.error}>Could not request notification permission. You can retry or continue without it.</Text>
+          <Text accessibilityRole="alert" style={styles.error}>Phone notifications are not available right now. You can continue; updates still appear in the app and by email.</Text>
         ) : null}
 
         <View style={styles.footer}>

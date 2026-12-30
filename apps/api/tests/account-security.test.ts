@@ -2,6 +2,7 @@ import { integration, uniqueEmail } from "./integration.js";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountEmailService } from "../src/auth/account-email.service.js";
 import { AuthGuard } from "../src/auth/auth.guard.js";
+import { TwoFactorService } from "../src/auth/two-factor.service.js";
 import { AuthService } from "../src/auth/auth.service.js";
 import { LOGIN_PER_EMAIL, RateLimiter } from "../src/common/rate-limiter.service.js";
 import { PrismaService } from "../src/database/prisma.service.js";
@@ -14,7 +15,8 @@ const send = vi.fn().mockResolvedValue("SENT");
 const mail = { configured: true, send } as unknown as MailService;
 const limits = new RateLimiter(prisma);
 const accounts = new AccountEmailService(prisma, mail, limits);
-const auth = new AuthService(prisma, limits, accounts);
+const twoFactor = new TwoFactorService(prisma, limits, mail);
+const auth = new AuthService(prisma, limits, accounts, twoFactor);
 
 async function linkFrom(kind: string, to: string): Promise<string> {
   return vi.waitFor(() => {

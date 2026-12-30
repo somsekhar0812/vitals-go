@@ -9,6 +9,9 @@ import { HospitalDoctorsModule } from "./hospital-doctors/hospital-doctors.modul
 import { MedicalRecordsModule } from "./medical-records/medical-records.module.js";
 import { NearbyModule } from "./nearby/nearby.module.js";
 import { NotificationsModule } from "./notifications/notifications.module.js";
+import { HealthCardModule } from "./health-card/health-card.module.js";
+import { ReviewsModule } from "./reviews/reviews.module.js";
+import { SupportModule } from "./support/support.module.js";
 import { PortalsModule } from "./portals/portals.module.js";
 import {
   AccommodationBookingsModule,
@@ -33,6 +36,9 @@ import {
     MedicalRecordsModule,
     AccountModule,
     HospitalDoctorsModule,
+    HealthCardModule,
+    ReviewsModule,
+    SupportModule,
     PortalsModule,
   ],
   controllers: [AppConfigController],

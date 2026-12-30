@@ -481,3 +481,5 @@ tbody tr:hover { background: var(--vg-surface); }
 .admin-page button:hover:not(:disabled) { background: var(--vg-tint); }
 .admin-page :is(button[type="submit"], button[aria-current="page"]) { border-color: var(--vg-primary); color: var(--vg-primary-text); background: var(--vg-primary); }
 .admin-page button[type="submit"]:hover:not(:disabled) { background: var(--vg-primary-hover); }
+.admin-page label { min-width: 0; }
+.admin-page select { width: 100%; min-width: 0; }

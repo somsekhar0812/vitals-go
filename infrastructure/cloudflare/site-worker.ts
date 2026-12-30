@@ -33,6 +33,24 @@ async function callApi(request: Request, env: Env): Promise<Response> {
   }
 }
 
+/**
+ * Lets a page run only its own scripts, so injected code cannot act for the
+ * person signed in. Each script in the built page gets a one-time number.
+ */
+function contentPolicy(nonce: string): string {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}'`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: https://tile.openstreetmap.org",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
 /** Wakes the API as soon as a page opens, and explains the wait if there is one. */
 const startingScript = `(() => {
   let note;
@@ -68,14 +86,22 @@ export default {
     if (pathname === STARTING_SCRIPT) {
       return new Response(startingScript, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" } });
     }
-    const file = await env.ASSETS.fetch(request);
+    // The page and its one-time numbers must arrive together, so an old saved page is never reused.
+    const fresh = new Request(request);
+    fresh.headers.delete("if-none-match");
+    const file = await env.ASSETS.fetch(fresh);
     const response = new Response(file.body, file);
     response.headers.set("X-Frame-Options", "DENY");
     response.headers.set("X-Content-Type-Options", "nosniff");
     response.headers.set("Referrer-Policy", "no-referrer");
     response.headers.set("Strict-Transport-Security", "max-age=31536000");
     if (!response.headers.get("content-type")?.includes("text/html")) return response;
+    const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+    response.headers.set("Content-Security-Policy", contentPolicy(nonce));
+    response.headers.set("Cache-Control", "no-store");
+    response.headers.delete("etag");
     return new HTMLRewriter()
+      .on("script", { element: (script) => void script.setAttribute("nonce", nonce) })
       .on("body", { element: (body) => void body.append(`<script src="${STARTING_SCRIPT}" defer></script>`, { html: true }) })
       .transform(response);
   },

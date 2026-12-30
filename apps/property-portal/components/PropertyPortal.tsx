@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import { ApiClientError, createApiClient } from "@vitalsgo/api-client";
+import { ApiClientError, createApiClient, websiteSession } from "@vitalsgo/api-client";
+import { CodeField, needsCode } from "@vitalsgo/web-ui";
 
 type Section = "Overview" | "Reservations" | "Property profile" | "Inventory & rates";
 type Dashboard = {
@@ -60,14 +61,13 @@ function initials(name: string): string {
 }
 
 export default function PropertyPortal() {
-  const api = useMemo(() => createApiClient({
-    getAccessToken: () => localStorage.getItem("vitalsgo.accessToken") ?? undefined,
-  }), []);
+  const api = useMemo(() => createApiClient({ website: "property" }), []);
   const [signedIn, setSignedIn] = useState(false);
   const [section, setSection] = useState<Section>("Overview");
   const [mobileNav, setMobileNav] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [askCode, setAskCode] = useState(false);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [profile, setProfile] = useState<PropertyProfile | null>(null);
@@ -94,6 +94,11 @@ export default function PropertyPortal() {
       setInventory(inventoryData.items);
       setRates(rateData.items);
     } catch (reason) {
+      // A sign-in that ended, or a login that was removed, goes back to the sign-in page.
+      if (reason instanceof ApiClientError && reason.statusCode === 401) {
+        websiteSession.forget();
+        setSignedIn(false);
+      }
       setError(reason instanceof ApiClientError
         ? reason.message
         : "The property workspace could not be loaded. Check the API connection.");
@@ -103,22 +108,25 @@ export default function PropertyPortal() {
   }
 
   useEffect(() => {
-    if (localStorage.getItem("vitalsgo.accessToken")) {
-      setSignedIn(true);
-      void loadWorkspace();
-    }
+    if (!websiteSession.exists()) return;
+    setSignedIn(true);
+    void websiteSession.upgrade(api).then(loadWorkspace);
   }, []);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const code = String(new FormData(event.currentTarget).get("code") ?? "").trim();
     setLoading(true);
     setError("");
     try {
-      const session = await api.auth.login<{ accessToken: string }>({ email, password });
-      localStorage.setItem("vitalsgo.accessToken", session.accessToken);
+      await api.auth.login({ email, password, ...(code ? { code } : {}) });
+      websiteSession.remember();
+      setPassword("");
+      setAskCode(false);
       setSignedIn(true);
       await loadWorkspace();
     } catch (reason) {
+      if (needsCode(reason)) setAskCode(true);
       setError(reason instanceof ApiClientError
         ? reason.message
         : "Sign-in failed. Check the API connection and try again.");
@@ -136,7 +144,7 @@ export default function PropertyPortal() {
         return;
       }
     }
-    localStorage.removeItem("vitalsgo.accessToken");
+    websiteSession.forget();
     setSignedIn(false);
     setDashboard(null);
     setReservations([]);
@@ -197,6 +205,7 @@ export default function PropertyPortal() {
           <form className="signin-form" onSubmit={signIn}>
             <label className="field">Work email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
             <label className="field">Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+            {askCode && <CodeField />}
             <button className="button primary full" type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
           </form>
           <p className="signin-foot muted">Staff accounts are provisioned by a VitalsGo administrator.</p>

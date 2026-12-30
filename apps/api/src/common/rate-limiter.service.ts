@@ -13,6 +13,9 @@ const MINUTE = 60_000;
 export const LOGIN_PER_EMAIL: RateLimitRule = { scope: "login-email", max: 5, windowMs: 15 * MINUTE };
 export const AUTH_PER_CLIENT: RateLimitRule = { scope: "auth-client", max: 50, windowMs: 15 * MINUTE };
 export const EMAIL_LINKS: RateLimitRule = { scope: "email-link", max: 5, windowMs: 60 * MINUTE };
+export const TWO_FACTOR_CODES: RateLimitRule = { scope: "two-factor", max: 5, windowMs: 15 * MINUTE };
+export const SUPPORT_MESSAGES: RateLimitRule = { scope: "support", max: 20, windowMs: 60 * MINUTE };
+export const DATA_COPIES: RateLimitRule = { scope: "data-copy", max: 5, windowMs: 60 * MINUTE };
 export const UPLOADS_PER_USER: RateLimitRule = { scope: "upload", max: 30, windowMs: 60 * MINUTE };
 
 /** Fixed-window limits in PostgreSQL, so they survive restarts and are shared by every API instance. */

@@ -1,6 +1,12 @@
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import { MailService } from "./mail.service.js";
+import { PushService } from "./push.service.js";
+
+interface Preferences {
+  appointmentEmails: boolean;
+  phoneNotifications: boolean;
+}
 
 export type AppointmentEvent =
   | "requested"
@@ -30,6 +36,8 @@ const HOSPITAL_COPY: Partial<Record<AppointmentEvent, string>> = {
   cancelled_by_traveler: "Appointment cancelled by the traveler",
 };
 
+const BY_TRAVELER: AppointmentEvent[] = ["requested", "rescheduled", "cancelled_by_traveler"];
+
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger("Notifications");
@@ -37,6 +45,7 @@ export class NotificationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
+    private readonly push: PushService,
   ) {}
 
   /**
@@ -71,19 +80,40 @@ export class NotificationsService {
         select: { id: true },
       });
       // Only verified addresses: a mistyped email must not reveal someone's hospital visit.
-      const canEmail =
-        traveler.email &&
-        traveler.emailVerifiedAt &&
-        this.settings(traveler.notificationPreference?.settings).appointmentEmails;
+      const wants = this.settings(traveler.notificationPreference?.settings);
+      const canEmail = traveler.email && traveler.emailVerifiedAt && wants.appointmentEmails;
       void this.deliver(
         notification.id,
         canEmail ? traveler.email : null,
         title,
         `${text}\n\nReference: ${appointment.reference}\n\nTo see or change it, open My Journey in VitalsGo.${footer(appointment.hospital.isSample)}`,
       );
+      // Nobody needs a buzz for something they just did themselves.
+      if (wants.phoneNotifications && !BY_TRAVELER.includes(event)) void this.buzz(notification.id, traveler.id, "appointment");
       this.emailHospital(event, appointment.reference, when, appointment.hospital);
     } catch (error) {
       this.logger.error(`Appointment notification failed: ${error instanceof Error ? error.name : "unknown error"}`);
+    }
+  }
+
+  /** The reply itself stays inside VitalsGo, because it may be private. */
+  async supportReplied(userId: string, ticketId: string): Promise<void> {
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true, emailVerifiedAt: true, status: true, notificationPreference: { select: { settings: true } } },
+      });
+      if (user?.status !== "ACTIVE") return;
+      const title = "VitalsGo support replied";
+      const text = "There is a new reply to your support request.";
+      const notification = await this.prisma.notification.create({
+        data: { userId, type: "SUPPORT", title, body: text, data: { ticketId } },
+        select: { id: true },
+      });
+      void this.deliver(notification.id, user.emailVerifiedAt ? user.email : null, title, `${text}\n\nTo read it, sign in to VitalsGo and open Help.`);
+      if (this.settings(user.notificationPreference?.settings).phoneNotifications) void this.buzz(notification.id, userId, "support");
+    } catch (error) {
+      this.logger.error(`Support notification failed: ${error instanceof Error ? error.name : "unknown error"}`);
     }
   }
 
@@ -167,10 +197,11 @@ export class NotificationsService {
 
   async updatePreferences(userId: string, input: unknown) {
     const body = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
-    if (Object.keys(body).length !== 1 || typeof body.appointmentEmails !== "boolean") {
+    const keys = Object.keys(body);
+    if (keys.length === 0 || keys.some((key) => !["appointmentEmails", "phoneNotifications"].includes(key) || typeof body[key] !== "boolean")) {
       throw new BadRequestException({ code: "VALIDATION_ERROR", message: "The notification preferences are invalid." });
     }
-    const settings = { appointmentEmails: body.appointmentEmails };
+    const settings = { ...(await this.preferences(userId)), ...body };
     await this.prisma.notificationPreference.upsert({
       where: { userId },
       create: { userId, settings },
@@ -179,9 +210,18 @@ export class NotificationsService {
     return settings;
   }
 
-  private settings(value: unknown): { appointmentEmails: boolean } {
-    const saved = value && typeof value === "object" ? (value as Record<string, unknown>).appointmentEmails : undefined;
-    return { appointmentEmails: saved !== false };
+  private settings(value: unknown): Preferences {
+    const saved = value && typeof value === "object" ? (value as Partial<Preferences>) : {};
+    return { appointmentEmails: saved.appointmentEmails !== false, phoneNotifications: saved.phoneNotifications !== false };
+  }
+
+  private async buzz(notificationId: string, userId: string, topic: "appointment" | "support") {
+    try {
+      const status = await this.push.send(userId, topic);
+      if (status !== "SKIPPED") await this.prisma.notificationDelivery.create({ data: { notificationId, channel: "phone", status } });
+    } catch {
+      this.logger.error("Phone notification status could not be saved.");
+    }
   }
 
   private async deliver(notificationId: string, to: string | null, subject: string, text: string) {

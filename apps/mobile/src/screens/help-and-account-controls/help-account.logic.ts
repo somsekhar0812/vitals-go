@@ -14,4 +14,7 @@ export const helpFaq = [
   { question: "Can I review or revoke record sharing here?", answer: "Yes. Open “What you are sharing” below to see who can open your documents and to stop sharing." }
 ] as const;
 
+const ticketStatuses: Record<string, string> = { OPEN: "Waiting for VitalsGo", IN_PROGRESS: "VitalsGo is working on it", WAITING: "Answered", RESOLVED: "Solved", CLOSED: "Closed" };
+export const ticketStatus = (status: string) => ticketStatuses[status] ?? status;
+
 export const securityScope = "Sign out revokes this current session through the server. To change your password, sign out and choose “Forgot password?”. That also signs out your other devices.";

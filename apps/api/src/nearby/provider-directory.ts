@@ -8,7 +8,7 @@
  * what a listing is.
  */
 
-export type NearbySource = "google_places" | "eka_care" | "abdm_hfr";
+export type NearbySource = "google_places" | "open_street_map" | "eka_care" | "abdm_hfr";
 
 export interface NearbyQuery {
   lat: number;

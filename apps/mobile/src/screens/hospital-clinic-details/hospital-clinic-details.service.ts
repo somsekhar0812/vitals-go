@@ -19,7 +19,9 @@ export type HospitalDetails = {
 };
 
 export type HospitalService = { id: string; name: string; specialtyId: string | null; description: string | null };
+export type HospitalReviews = { items: { id: string; rating: number; comment: string | null }[]; total: number; average: number | null };
 export type HospitalClinicDetails = {
+  reviews: HospitalReviews | null;
   hospital: HospitalDetails;
   services: HospitalService[];
   servicesNote: string | null;
@@ -33,13 +35,15 @@ export async function getHospitalClinicDetails(hospitalId: string, signal: Abort
   const baseUrl = apiBaseUrl();
   if (!baseUrl) throw new Error("Facility details are not configured. Try again later.");
   const api = createApiClient({ baseUrl, fetch: (input, init) => fetch(input, { ...init, signal }) });
-  const [hospitalResult, servicesResult] = await Promise.allSettled([
+  const [hospitalResult, servicesResult, reviewsResult] = await Promise.allSettled([
     api.hospitals.get<HospitalDetails>(hospitalId),
-    api.hospitals.services<HospitalService>(hospitalId, { page: 1, limit: 100 })
+    api.hospitals.services<HospitalService>(hospitalId, { page: 1, limit: 100 }),
+    api.hospitals.reviews<HospitalReviews>(hospitalId)
   ]);
   if (hospitalResult.status === "rejected") throw hospitalResult.reason;
   return {
     hospital: hospitalResult.value,
+    reviews: reviewsResult.status === "fulfilled" ? reviewsResult.value : null,
     services: servicesResult.status === "fulfilled" ? servicesResult.value.items : [],
     servicesNote: servicesResult.status === "fulfilled"
       ? "Demo service entries only · not verified or bookable."

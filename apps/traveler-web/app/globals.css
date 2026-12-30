@@ -42,7 +42,6 @@ p { color: var(--muted); }
 .topbar-caption { color: var(--vg-muted); font-size: .88rem; }
 .topbar-right { display: flex; align-items: center; gap: 8px; }
 .icon-button { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 10px; display: grid; place-items: center; background: var(--surface); cursor: pointer; color: var(--teal); }
-.nearby-map { width: 100%; height: auto; margin: 4px 0 14px; border: 1px solid var(--line); border-radius: 14px; display: block; }
 .notif-button { position: relative; }
 .notif-badge { position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; padding: 0 4px; display: grid; place-items: center; border-radius: 9px; background: #d65b4a; color: #fff; font-size: .66rem; font-weight: 600; line-height: 1; box-shadow: 0 0 0 2px var(--surface); }
 .app-frame { width: min(1120px, 100%); margin: 0 auto; flex: 1; padding: 16px 24px 32px; }
@@ -223,3 +222,22 @@ p { color: var(--muted); }
 
 .locker-detail { display: grid; gap: 16px; }.locker-detail > .back-link { justify-self: start; }.locker-detail .page-heading, .locker-detail .section-heading { margin-bottom: 0; }.locker-detail .info-card .button { margin-top: 10px; }.locker-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .document-list:empty { display: none; }
+
+/* Map, conversations and reviews */
+.hospital-map { position: relative; overflow: hidden; margin: 4px 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--vg-tint); }
+.hospital-map img { position: absolute; max-width: none; user-select: none; }
+.map-me { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 3px solid #fff; border-radius: 50%; background: #2563eb; box-shadow: 0 0 0 2px #2563eb55; }
+.map-pin { position: absolute; display: grid; place-items: center; width: 28px; height: 28px; margin: -14px 0 0 -14px; padding: 0; border: 2px solid #fff; border-radius: 50%; color: #fff; background: var(--vg-secondary-text); font-size: .75rem; font-weight: 700; cursor: pointer; }
+.map-pin:hover, .map-pin:focus-visible { z-index: 2; }
+.map-pin.selected { z-index: 3; color: var(--vg-text); background: var(--vg-accent); }
+.map-zoom { position: absolute; z-index: 4; top: 10px; right: 10px; display: grid; gap: 6px; }
+.map-zoom button { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 12px; color: var(--vg-text); background: #fff; font-size: 1.3rem; cursor: pointer; }
+.map-credit { position: absolute; z-index: 4; right: 0; bottom: 0; padding: 2px 7px; color: var(--vg-text); background: #ffffffd9; font-size: .7rem; }
+.nearby-provider.selected { outline: 2px solid var(--vg-accent); outline-offset: 2px; }
+.conversation { display: grid; gap: 10px; margin: 16px 0; padding: 0; list-style: none; }
+.conversation li { padding: 13px 15px; border-radius: 14px; background: var(--vg-tint); }
+.conversation li.from-support { background: var(--vg-teal-tint); }
+.conversation p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.review { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.review p { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.stars { color: #8a5a00; letter-spacing: 1px; }

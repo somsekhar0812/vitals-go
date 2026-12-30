@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { Pressable, SafeAreaView, ScrollView, Text, TextInput, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { confirmAction } from "@/utils/confirm";
-import { helpFaq, securityScope, validateSupportDraft } from "./help-account.logic";
+import { helpFaq, securityScope, ticketStatus, validateSupportDraft } from "./help-account.logic";
 import { accountActionError, loadSupportTickets, revokeCurrentSession, submitSupportTicket, type SupportTicket } from "./help-account.service";
 import { styles } from "./help-account.styles";
 
@@ -34,8 +34,8 @@ export function HelpAndAccountControlsScreen() {
     if (validation) { setFormError(validation); return; }
     setSubmitting(true); setFormError(null); setTicketResult(null);
     try {
-      const ticket = await submitSupportTicket(subject.trim(), message.trim());
-      setTicketResult(`Support request submitted · ${ticket.status} · reference ${ticket.id}`);
+      await submitSupportTicket(subject.trim(), message.trim());
+      setTicketResult("Support request sent. We will reply here.");
       setSubject(""); setMessage(""); setSupportOpen(false); setRetry((count) => count + 1);
     } catch (cause) { setFormError(accountActionError(cause)); }
     finally { setSubmitting(false); }
@@ -68,16 +68,17 @@ export function HelpAndAccountControlsScreen() {
       <Pressable accessibilityRole="button" accessibilityState={{ disabled: submitting }} disabled={submitting} onPress={() => void sendSupportRequest()} style={styles.action}><Text style={styles.actionText}>{submitting ? "Sending…" : "Submit support request"}</Text></Pressable>
     </View> : null}
     {ticketResult ? <Text accessibilityLiveRegion="polite" style={styles.success}>{ticketResult}</Text> : null}
-    <Text style={styles.note}>Support requests are sent to the authenticated VitalsGo support service.</Text>
+    <Text style={styles.note}>We reply here, and tell you by email and phone notification.</Text>
 
     <Text accessibilityRole="header" style={styles.section}>Your support requests</Text>
     {loading ? <Text accessibilityLiveRegion="polite" style={styles.note}>Loading support requests…</Text> : null}
     {loadError ? <><Text accessibilityRole="alert" style={styles.error}>{loadError}</Text><Pressable accessibilityRole="button" onPress={() => setRetry((count) => count + 1)} style={styles.action}><Text style={styles.actionText}>Retry</Text></Pressable></> : null}
     {!loading && !loadError && tickets.length === 0 ? <Text style={styles.note}>No support requests were returned for your account.</Text> : null}
-    {tickets.map((ticket) => <View key={ticket.id} style={styles.card}><Text style={styles.ticketSubject}>{ticket.subject}</Text><Text style={styles.ticketMeta}>Status · {ticket.status} · Updated {new Date(ticket.updatedAt).toLocaleString()}</Text></View>)}
+    {tickets.map((ticket) => <Pressable key={ticket.id} accessibilityRole="button" onPress={() => router.push({ pathname: "/support-request/[ticketId]", params: { ticketId: ticket.id } })} style={styles.card}><Text style={styles.ticketSubject}>{ticket.subject}</Text><Text style={styles.ticketMeta}>{ticketStatus(ticket.status)} · Updated {new Date(ticket.updatedAt).toLocaleString()}</Text><Text style={styles.secondaryText}>Read and reply</Text></Pressable>)}
 
     <Text accessibilityRole="header" style={styles.section}>Account security</Text>
     <Text style={styles.notice}>{securityScope}</Text>
+    <Pressable accessibilityRole="button" onPress={() => router.push("/two-step")} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>Two-step sign-in</Text></Pressable>
     {actionError ? <Text accessibilityRole="alert" style={styles.error}>{actionError}</Text> : null}
     <Pressable accessibilityRole="button" disabled={signingOut} accessibilityState={{ disabled: signingOut }} onPress={() => confirmAction("Sign out?", "You will need your password to sign in again.", "Sign out", () => void signOut())} style={[styles.action, styles.danger]}><Text style={styles.actionText}>{signingOut ? "Signing out…" : "Sign out"}</Text></Pressable>
 

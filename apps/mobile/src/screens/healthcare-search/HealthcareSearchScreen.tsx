@@ -77,6 +77,7 @@ export function HealthcareSearchScreen() {
           </Pressable>
         </View>
         <Text style={styles.hint}>Search results use VitalsGo listings. Service matches are shown with their facility.</Text>
+        <Pressable accessibilityRole="button" onPress={() => router.push("/map-view")} style={[styles.chip, { alignSelf: "flex-start", marginTop: 12 }]}><Text style={styles.chipText}>Hospitals near me on a map</Text></Pressable>
         {queryError ? <Text accessibilityRole="alert" style={styles.error}>{queryError}</Text> : null}
 
         {recent.length ? (

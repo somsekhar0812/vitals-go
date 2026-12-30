@@ -1,14 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { healthCardPurpose, qrPlaceholderLabel, summarizeHealthCardProfile } from "./health-card-qr.logic";
+import { expect, it } from "vitest";
+import { cardChoices, openedText } from "./health-card-qr.logic";
 
-describe("health card prototype", () => {
-  it("keeps the profile summary minimal", () => {
-    expect(summarizeHealthCardProfile({ profile: { fullName: "  A Traveler ", language: " en " } })).toEqual({ fullName: "A Traveler", language: "en" });
-    expect(summarizeHealthCardProfile({ profile: null })).toEqual({ fullName: null, language: null });
-  });
+const status = { active: true, viewCount: 0, lastViewedAt: null, expiresAt: null };
 
-  it("labels the visual placeholder as nonfunctional", () => {
-    expect(qrPlaceholderLabel).toContain("NOT SCANNABLE");
-    expect(healthCardPurpose).toContain("does not grant access");
-  });
+it("says whether someone opened the card", () => {
+  expect(openedText(status)).toBe("Not opened yet.");
+  expect(openedText({ ...status, viewCount: 1 })).toBe("Opened 1 time.");
+  expect(openedText({ ...status, viewCount: 2, lastViewedAt: "2026-12-30T10:00:00Z" })).toMatch(/^Opened 2 times, last at /);
+});
+
+it("never offers medical details", () => {
+  expect(cardChoices.map(({ key }) => key)).toEqual(["emergencyContact", "dateOfBirth", "language"]);
 });

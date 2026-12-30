@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { Reflector } from "@nestjs/core";
 import { PrismaService } from "../database/prisma.service.js";
 import { IS_PUBLIC_ROUTE } from "./public.decorator.js";
+import { cookieToken, saveCookie, type CookieResponse } from "./session-cookie.js";
 
 export interface AuthenticatedPrincipal {
   id: string;
@@ -41,15 +42,16 @@ export class AuthGuard implements CanActivate {
 
     // Only a trusted authentication adapter may populate request.user. A
     // caller-supplied bearer token or body field is not an identity.
-    const request = context.switchToHttp().getRequest<{
-      headers: { authorization?: string };
+    const http = context.switchToHttp();
+    const request = http.getRequest<{
+      headers: Record<string, string | string[] | undefined>;
       user?: AuthenticatedPrincipal;
     }>();
     const authorization = request.headers.authorization;
     const match =
       typeof authorization === "string"
         ? /^Bearer ([A-Za-z0-9_-]{40,})$/.exec(authorization)
-        : null;
+        : /^([A-Za-z0-9_-]{40,})$/.exec(cookieToken(request.headers) ?? "");
     if (!match) {
       throw new UnauthorizedException();
     }
@@ -99,6 +101,7 @@ export class AuthGuard implements CanActivate {
         where: { id: session.id, revokedAt: null },
         data: { expiresAt: new Date(now + TRAVELER_SESSION_MS) },
       });
+      if (authorization === undefined) saveCookie(request.headers, http.getResponse<CookieResponse>(), match[1]);
     }
 
     request.user = {

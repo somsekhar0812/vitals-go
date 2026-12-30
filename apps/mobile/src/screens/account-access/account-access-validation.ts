@@ -9,7 +9,13 @@ export function validateAccountInput(mode: AccountMode, fullName: string, email:
   return null;
 }
 
+/** True when the password was right and the server now wants a code. */
+export function needsCode(error: unknown): boolean {
+  return error !== null && typeof error === "object" && "code" in error && ["TWO_FACTOR_REQUIRED", "TWO_FACTOR_INCORRECT"].includes(String(error.code));
+}
+
 export function accountErrorMessage(error: unknown) {
+  if (needsCode(error)) return (error as Error).message;
   if (error && typeof error === "object" && "statusCode" in error) {
     const statusCode = (error as { statusCode: number }).statusCode;
     if (statusCode === 409) return "An account already exists for these details. Try signing in instead.";

@@ -71,9 +71,26 @@ but Resend then delivers only to your own Resend account address.
 | `STORAGE_ENDPOINT`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` | Your R2 values |
 | `SMTP_PASSWORD` | Your Resend API key |
 | `MAIL_FROM` | `VitalsGo <no-reply@yourdomain.com>` |
+| `TWO_FACTOR_KEY` | A long random value, made with the command below. Keep a copy: if it changes, everyone using two-step sign-in is locked out |
 
 3. Choose **Deploy Blueprint** and wait for **Live**. Open its address with
    `/api/health/ready` at the end. It should say `"ok"`.
+
+To make the `TWO_FACTOR_KEY` value, run this and paste the result into Render only:
+
+```bash
+openssl rand -base64 48
+```
+
+**Virus scanning (optional, paid):** run the `clamav/clamav` image as a private
+service on the same Render account. ClamAV needs a few GB of memory, so the free
+plan is not enough; check the current price first. Then set `CLAMAV_HOST` to its
+private address. Never put it on the public internet: files are sent to it
+unencrypted.
+
+**When an update changes the database,** run `pnpm cloud:database` before pushing
+to GitHub, because Render starts the new API by itself. Publish the websites after
+the new API is live.
 
 Email uses port 2587 because Render's free plan blocks the usual ones.
 
@@ -105,6 +122,13 @@ pnpm cloud:hospital
 
 ```bash
 pnpm cloud:admin
+```
+
+To try a booking without a real hospital, add two clearly labelled samples. It
+creates no logins, only ever adds, and can be run again for later times:
+
+```bash
+pnpm cloud:test-hospital
 ```
 
 To check it: create an account with your own email, add a hospital and a staff
@@ -139,14 +163,27 @@ pnpm app:login
 pnpm app:android
 ```
 
+**Phone notifications on Android** need a free Firebase project, which only the
+account owner can make:
+
+1. In the [Firebase console](https://console.firebase.google.com), create a project
+   and add an Android app with the ID `com.vitalsgo.app`. Download
+   `google-services.json`.
+2. In the Expo project, open **Environment variables** and add a **file** variable
+   named `GOOGLE_SERVICES_JSON` for the preview and production environments.
+3. In Firebase, open **Project settings, Service accounts**, create a private key,
+   and upload it in Expo under **Credentials, Android, FCM V1 service account key**.
+   Never put this key in GitHub.
+4. Build the app again. Until then the app works without phone notifications.
+
 Publishing in the stores needs paid Google Play and Apple developer accounts.
 Before that, confirm the app ID `com.vitalsgo.app` in `app.json`: it cannot be
 changed after publishing.
 
 ## Before real patients
 
-Finish the open items in [security.md](security.md): virus scanning, an approved
-privacy policy, two-step login for staff and an independent security review.
+Finish the open items in [security.md](security.md): a connected virus
+scanner, an approved privacy policy and an independent security review.
 
 ## Moving the API to Cloudflare later
 

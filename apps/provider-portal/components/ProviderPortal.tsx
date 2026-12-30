@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import { ApiClientError, createApiClient } from "@vitalsgo/api-client";
+import { ApiClientError, createApiClient, websiteSession } from "@vitalsgo/api-client";
+import { CodeField, needsCode, TwoStepSettings } from "@vitalsgo/web-ui";
 import { DoctorsPage } from "./DoctorsPage";
 
-type Page = "Overview" | "Appointments" | "Shared records" | "Doctors" | "Hospital profile";
+type Page = "Overview" | "Appointments" | "Shared records" | "Doctors" | "Hospital profile" | "Security";
 type Hospital = {
   id: string;
   name: string;
@@ -44,6 +45,7 @@ const pages: { name: Page; glyph: string }[] = [
   { name: "Shared records", glyph: "▣" },
   { name: "Doctors", glyph: "✚" },
   { name: "Hospital profile", glyph: "⚙" },
+  { name: "Security", glyph: "◉" },
 ];
 
 const metricTones = ["aqua", "peach", "lilac", "green"] as const;
@@ -59,14 +61,13 @@ function formatTime(iso: string | null): string {
 }
 
 export default function ProviderPortal() {
-  const api = useMemo(() => createApiClient({
-    getAccessToken: () => localStorage.getItem("vitalsgo.accessToken") ?? undefined,
-  }), []);
+  const api = useMemo(() => createApiClient({ website: "hospital" }), []);
   const [signedIn, setSignedIn] = useState(false);
   const [page, setPage] = useState<Page>("Overview");
   const [mobileNav, setMobileNav] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [askCode, setAskCode] = useState(false);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [hospital, setHospital] = useState<Hospital | null>(null);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
@@ -88,6 +89,11 @@ export default function ProviderPortal() {
       setHospital(hospitalData);
       setAppointments(appointmentData.items);
     } catch (reason) {
+      // A sign-in that ended, or a login that was removed, goes back to the sign-in page.
+      if (reason instanceof ApiClientError && reason.statusCode === 401) {
+        websiteSession.forget();
+        setSignedIn(false);
+      }
       setError(reason instanceof ApiClientError
         ? reason.message
         : "The provider workspace could not be loaded. Check the API connection.");
@@ -97,22 +103,25 @@ export default function ProviderPortal() {
   }
 
   useEffect(() => {
-    if (localStorage.getItem("vitalsgo.accessToken")) {
-      setSignedIn(true);
-      void loadWorkspace();
-    }
+    if (!websiteSession.exists()) return;
+    setSignedIn(true);
+    void websiteSession.upgrade(api).then(loadWorkspace);
   }, []);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const code = String(new FormData(event.currentTarget).get("code") ?? "").trim();
     setLoading(true);
     setError("");
     try {
-      const session = await api.auth.login<{ accessToken: string }>({ email, password });
-      localStorage.setItem("vitalsgo.accessToken", session.accessToken);
+      await api.auth.login({ email, password, ...(code ? { code } : {}) });
+      websiteSession.remember();
+      setPassword("");
+      setAskCode(false);
       setSignedIn(true);
       await loadWorkspace();
     } catch (reason) {
+      if (needsCode(reason)) setAskCode(true);
       setError(reason instanceof ApiClientError
         ? reason.message
         : "Sign-in failed. Check the API connection and try again.");
@@ -130,7 +139,7 @@ export default function ProviderPortal() {
         return;
       }
     }
-    localStorage.removeItem("vitalsgo.accessToken");
+    websiteSession.forget();
     setSignedIn(false);
     setDashboard(null);
     setHospital(null);
@@ -218,6 +227,7 @@ export default function ProviderPortal() {
           <form className="signin-form" onSubmit={signIn}>
             <label className="field">Work email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
             <label className="field">Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+            {askCode && <CodeField />}
             <button className="button primary full" type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
           </form>
           <p className="signin-foot muted">Staff accounts are provisioned by a VitalsGo administrator.</p>
@@ -285,7 +295,7 @@ export default function ProviderPortal() {
 
         <main className="page-content">
           <div className="page-heading">
-            <div><h1>{page}</h1><p className="muted">{page === "Overview" ? "Your hospital workspace at a glance." : page === "Appointments" ? "Respond to traveler appointment requests." : page === "Shared records" ? "Documents travelers chose to share with your hospital." : page === "Doctors" ? "Add doctors and choose when they can be booked." : "Keep your hospital's public details current."}</p></div>
+            <div><h1>{page}</h1><p className="muted">{page === "Overview" ? "Your hospital workspace at a glance." : page === "Appointments" ? "Respond to traveler appointment requests." : page === "Shared records" ? "Documents travelers chose to share with your hospital." : page === "Doctors" ? "Add doctors and choose when they can be booked." : page === "Security" ? "Protect your own sign-in." : "Keep your hospital's public details current."}</p></div>
           </div>
 
           {error && <div className="notice-card peach-notice" role="alert"><span className="notice-icon">!</span><div><strong>Something went wrong</strong><p>{error}</p></div></div>}
@@ -317,6 +327,8 @@ export default function ProviderPortal() {
               {records.length === 0 ? <div className="empty-state"><span className="empty-icon">▣</span><strong>Nothing shared right now</strong><span>Documents appear here while a traveler is sharing them.</span></div>
                 : <div className="table-wrap"><table><thead><tr><th>Patient</th><th>Document</th><th>Reason</th><th>Shared until</th><th>File</th></tr></thead><tbody>{records.flatMap((grant) => grant.documents.map((doc) => <tr key={`${grant.consentId}-${doc.id}`}><td>{grant.patientName}</td><td><strong>{doc.title}</strong></td><td>{grant.purpose}</td><td>{grant.expiresAt ? formatTime(grant.expiresAt) : "Until stopped"}</td><td><button className="text-button" onClick={() => void downloadRecord(doc.id)}>Download</button></td></tr>))}</tbody></table></div>}
             </div>)}
+
+          {page === "Security" && <TwoStepSettings api={api} />}
 
           {dashboard && page === "Doctors" && <DoctorsPage api={api} />}
 
