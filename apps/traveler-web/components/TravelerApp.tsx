@@ -101,10 +101,10 @@ function getDemoDates(): DemoDates {
 
 const tabs: { name: Tab; icon: string }[] = [
   { name: "Home", icon: "home" },
-  { name: "Explore", icon: "search" },
-  { name: "My Journey", icon: "journey" },
-  { name: "Medical Locker", icon: "file" },
-  { name: "Profile", icon: "profile" },
+  { name: "Explore", icon: "compass" },
+  { name: "My Journey", icon: "bookings" },
+  { name: "Medical Locker", icon: "locker" },
+  { name: "Profile", icon: "account" },
 ];
 
 export default function TravelerApp() {
@@ -643,10 +643,9 @@ export default function TravelerApp() {
   const topbar = (
     <header className="topbar">
       <button className="brand" onClick={() => go("home")} aria-label="VitalsGo home">
-        <span className="brand-mark"><Icon name="cross" size={22} /></span>
-        <span>vitals<span className="brand-go">go</span></span>
+        <span className="vg-wordmark">Vitals<span>Go</span><i>.</i></span>
       </button>
-      {signedIn && <div className="topbar-right"><button className="icon-button notif-button" aria-label={`Notifications${unread > 0 ? ` (${unread} unread)` : ""}`} onClick={() => openSecondary("notifications")}><Icon name="bell" />{unread > 0 && <span className="notif-badge">{unread}</span>}</button><button className="avatar" onClick={() => go("profile")} aria-label="Open profile">{demoProfileName.trim().charAt(0).toUpperCase()}</button></div>}
+      {signedIn && <div className="topbar-right"><button className="icon-button notif-button" aria-label={`Notifications${unread > 0 ? ` (${unread} unread)` : ""}`} onClick={() => openSecondary("notifications")}><Icon name="bell" />{unread > 0 && <span className="notif-badge">{unread}</span>}</button><button className="icon-button" onClick={() => go("profile")} aria-label="Open profile"><Icon name="account" /></button></div>}
       {!signedIn && <button className="button button-secondary topbar-signin" onClick={() => { setAuthMode("signin"); setAccountError(""); go("auth"); }}>Sign in</button>}
     </header>
   );
@@ -654,7 +653,7 @@ export default function TravelerApp() {
   const navigation = (
     <nav className="bottom-nav" aria-label="Main navigation">
       {tabs.map(item => <button key={item.name} className={`nav-item ${tab === item.name ? "active" : ""}`} onClick={() => { const target = ({ Home: "home", Explore: "explore", "My Journey": "journey", "Medical Locker": "locker", Profile: "profile" } as const)[item.name]; if (target === "home" || target === "explore") go(target); else requireAuth(target); }} aria-label={item.name} title={item.name} aria-current={tab === item.name ? "page" : undefined}>
-        <Icon name={item.icon} size={22} />
+        <Icon name={item.icon} size={23} /><span className="nav-label">{item.name}</span>
       </button>)}
     </nav>
   );
@@ -700,9 +699,6 @@ export default function TravelerApp() {
     case "profile-setup":
       content = <main className="main-content narrow">{pageHeader("Complete your profile", "Save the details needed to personalise your care journey.")}<form className="stack-form" onSubmit={completeProfile}><Field label="Full name" name="profileName" placeholder="Your name" defaultValue={demoProfileName} required autoComplete="name" /><Field label="Date of birth" name="dateOfBirth" type="date" /><label className="field"><span>Preferred language</span><select name="language" defaultValue="English"><option>English</option><option>हिन्दी</option><option>ಕನ್ನಡ</option><option>தமிழ்</option></select></label><StatusNote status={status} success="Your profile has been saved." error={accountError || "Your profile could not be saved."} /><Button type="submit" disabled={status === "loading"}>{status === "loading" ? "Saving…" : "Save profile and continue"}</Button></form></main>;
       break;
-    case "home":
-      content = <main className="main-content"><section className="hero-home"><div><span className="eyebrow">{demoDates?.today ?? "YOUR CARE JOURNEY"}</span><h1>A little care goes<br className="mobile-break" /> a long way, {demoProfileName.trim().split(/\s+/)[0] || "there"}.</h1><p>Let's make your next health step feel simpler.</p><Button onClick={() => go("explore")}>Find care <Icon name="arrow" size={18} /></Button></div><div className="hero-art" aria-hidden="true"><div className="hero-sun" /><div className="hero-plant">✳</div><div className="hero-heart"><Icon name="cross" size={38} /></div><span className="art-spark">✦</span></div></section><div className="notice-strip"><span className="notice-icon"><Icon name="shield" size={18} /></span><span>{DEMO_NOTICE}</span></div><div className="section-heading"><div><span className="eyebrow">YOUR NEXT STEPS</span><h2>Here for your journey</h2></div><button className="inline-link" onClick={() => go("journey")}>View all <Icon name="arrow" size={15} /></button></div><div className="action-grid"><button className="action-card teal-card" onClick={() => go("explore")}><span className="action-icon"><Icon name="search" /></span><span><b>Find a hospital</b><small>Explore care near you</small></span><Icon name="arrow" size={17} /></button><button className="action-card peach-card" onClick={() => go("locker")}><span className="action-icon"><Icon name="file" /></span><span><b>Your medical locker</b><small>Keep records together</small></span><Icon name="arrow" size={17} /></button><button className="action-card lilac-card" onClick={() => go("trip")}><span className="action-icon"><Icon name="pin" /></span><span><b>Plan your trip</b><small>Stay close to your care</small></span><Icon name="arrow" size={17} /></button></div><section className="upcoming-card"><div className="section-heading compact"><div><span className="eyebrow">A LITTLE REMINDER</span><h2>Your care, at your pace</h2></div><span className="reminder-icon">☼</span></div><p>Good care is a journey. Keep what you need close, and take the next step when you’re ready.</p><Button variant="text" onClick={() => go("help")}>How VitalsGo works <Icon name="arrow" size={16} /></Button></section></main>;
-      break;
     case "explore":
     case "hospital-results":
       content = <main className="main-content">
@@ -715,7 +711,7 @@ export default function TravelerApp() {
           <Button onClick={findNearbyCare} disabled={nearbySearch.status === "loading"}>
             {nearbySearch.status === "loading" ? "Finding nearby hospitals…" : "Use my location"}
           </Button>
-          <div className="search-panel">{searchBox("Filter hospitals by name", careSearch, setCareSearch)}</div>
+          <div className="search-panel">{searchBox("Name, city or specialty", careSearch, setCareSearch)}</div>
           {nearbySearch.status === "error" && <p className="status status-error" role="alert">{nearbySearch.message}</p>}
           {nearbySearch.status === "loading" && <p className="status status-loading" role="status">Looking for hospitals within 7.5 km…</p>}
           {nearbySearch.status === "success" && !nearbySearch.configured && (
@@ -783,6 +779,7 @@ export default function TravelerApp() {
                     </div>
                   </article>
                 ))}
+              {!pilotHospitals.some(h => `${h.name} ${h.city} ${h.specialties.join(" ")}`.toLowerCase().includes(careSearch.toLowerCase())) && <p>No hospitals match “{careSearch}”.</p>}
             </div>
           )}
         </section>
@@ -993,25 +990,39 @@ export default function TravelerApp() {
     content = <main className="welcome-shell"><div className="welcome-copy"><span className="eyebrow">VITALSGO</span><h1>Care starts<br />with a clear next step.</h1><p>Create an account to find nearby healthcare providers in India and contact VitalsGo support.</p><Button onClick={() => go("onboarding")}>Get started <Icon name="arrow" size={18} /></Button><p className="signin-prompt">Already have an account? <button className="inline-link" onClick={() => { setAuthMode("signin"); go("auth"); }}>Sign in</button></p></div></main>;
   }
   if (screen === "home") {
-    const firstName = signedIn ? (demoProfileName.trim().split(/\s+/)[0] || "there") : null;
-    content = <main className="main-content">
-      <section className="hero-home"><div>
-        <span className="eyebrow">{signedIn ? "YOUR CARE JOURNEY" : "CARE, WHEREVER LIFE TAKES YOU"}</span>
-        <h1>{signedIn ? <>Welcome back,<br className="mobile-break" /> {firstName}.</> : <>Find care,<br className="mobile-break" /> wherever you travel.</>}</h1>
-        <p>{signedIn ? "Pick up where you left off, or find care near you." : "Browse hospitals near you and explore doctors — no account needed. Sign in only when you're ready to book."}</p>
-        <Button onClick={() => go("explore")}>Find care near you <Icon name="arrow" size={18} /></Button>
-      </div><div className="hero-art" aria-hidden="true"><div className="hero-sun" /><div className="hero-heart"><Icon name="cross" size={38} /></div><span className="art-spark">✦</span></div></section>
+    const firstName = signedIn ? demoProfileName.trim().split(/\s+/)[0] : "";
+    content = <main className="main-content home">
+      <h1>Care for your journey</h1>
+      <p className="home-intro">{signedIn ? `Welcome back${firstName ? `, ${firstName}` : ""}.` : "Look around freely. Sign in only when you’re ready to book."}</p>
       {signedIn && profileData?.emailVerified === false && <VerifyEmailBanner api={api} email={profileData.email ?? ""} />}
-      <div className="notice-strip"><span className="notice-icon"><Icon name="shield" size={18} /></span><span>{DEMO_NOTICE}</span></div>
-      <button className="wide-row" onClick={() => go("emergency")}><span className="row-icon peach"><Icon name="bell" /></span><span><b>Emergency numbers</b><small>Call 112 or find other India emergency numbers</small></span><Icon name="arrow" size={17} /></button>
-      <div className="section-heading"><div><span className="eyebrow">WHAT YOU CAN DO</span><h2>Everything for your care trip</h2></div></div>
-      <div className="action-grid">
-        <button className="action-card teal-card" onClick={() => go("explore")}><span className="action-icon"><Icon name="search" /></span><span><b>Find hospitals &amp; doctors</b><small>Find care near you and request a visit</small></span><Icon name="arrow" size={17} /></button>
-        {STAYS_ENABLED && <button className="action-card lilac-card" onClick={() => go("stay-search")}><span className="action-icon"><Icon name="home" /></span><span><b>Find a place to stay</b><small>Accommodation close to your care</small></span><Icon name="arrow" size={17} /></button>}
-        <button className="action-card peach-card" onClick={() => requireAuth("locker")}><span className="action-icon"><Icon name="file" /></span><span><b>Your Medical Locker</b><small>Keep records together &amp; share with control</small></span><Icon name="arrow" size={17} /></button>
-        <button className="action-card teal-card" onClick={() => requireAuth("journey")}><span className="action-icon"><Icon name="calendar" /></span><span><b>My Journey</b><small>Track your appointments</small></span><Icon name="arrow" size={17} /></button>
+      <div className="home-columns">
+        <div>
+          <section className="emergency-banner">
+            <span className="tile-icon white"><Icon name="emergency" /></span>
+            <div><h2>Emergency help</h2><p>VitalsGo does not dispatch emergency services. Call 112 or see other India numbers.</p></div>
+            <Button onClick={() => go("emergency")}>Open</Button>
+          </section>
+          <form className="home-search" onSubmit={event => { event.preventDefault(); go("explore"); }}>
+            <h2>Find healthcare</h2>
+            <div>
+              <input value={careSearch} onChange={event => setCareSearch(event.target.value)} placeholder="Hospital, city or specialty" aria-label="Search hospitals by name, city or specialty" />
+              <Button type="submit">Search</Button>
+            </div>
+          </form>
+          <div className="notice-strip"><span className="notice-icon"><Icon name="shield" size={18} /></span><span>{DEMO_NOTICE}</span></div>
+        </div>
+        <section className="quick-links">
+          <h2>Quick links</h2>
+          <div className="quick-grid">
+            <button onClick={() => go("explore")}><span className="tile-icon teal"><Icon name="care" /></span><b>Find care</b><small>Search hospitals and doctors</small></button>
+            <button onClick={() => requireAuth("journey")}><span className="tile-icon amber"><Icon name="bookings" /></span><b>My Journey</b><small>Review requests and appointments</small></button>
+            <button onClick={() => requireAuth("locker")}><span className="tile-icon blue"><Icon name="file" /></span><b>Medical Locker</b><small>Keep and share your records</small></button>
+            {STAYS_ENABLED && <button onClick={() => go("stay-search")}><span className="tile-icon blue"><Icon name="home" /></span><b>Find a place to stay</b><small>Accommodation close to your care</small></button>}
+            <button onClick={() => go("help")}><span className="tile-icon amber"><Icon name="help" /></span><b>Help</b><small>Answers about booking and listings</small></button>
+          </div>
+        </section>
       </div>
-      {!signedIn && <section className="upcoming-card"><div className="section-heading compact"><div><span className="eyebrow">NO ACCOUNT NEEDED TO LOOK AROUND</span><h2>Sign in only to book</h2></div></div><p>Explore hospitals and doctors freely. You'll be asked to sign in at the moment you request a booking, so your requests are saved to your account.</p><Button variant="secondary" onClick={() => { setAuthMode("signin"); go("auth"); }}>Sign in or create an account <Icon name="arrow" size={16} /></Button></section>}
+      {!signedIn && <section className="upcoming-card"><h2>Sign in only to book</h2><p>You’ll be asked to sign in when you request a booking, so your requests are saved to your account.</p><Button variant="secondary" onClick={() => { setAuthMode("signin"); go("auth"); }}>Sign in or create an account <Icon name="arrow" size={16} /></Button></section>}
     </main>;
   }
   if (screen === "profile") {

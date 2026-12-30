@@ -48,13 +48,13 @@ type Ticket = {
 };
 
 const cardStyle = {
-  background: "#fff",
-  border: "1px solid #e6e9ed",
-  borderRadius: 16,
+  background: "var(--vg-surface)",
+  border: "1px solid var(--vg-border)",
+  borderRadius: 14,
   padding: 20,
   marginBottom: 16,
 } as const;
-const buttonStyle = { padding: "9px 14px", marginRight: 8, cursor: "pointer" } as const;
+const buttonStyle = { marginRight: 8, marginBottom: 8 } as const;
 
 export default function AdminPortal() {
   const api = useMemo(() => createApiClient({
@@ -233,9 +233,9 @@ export default function AdminPortal() {
 
   if (!signedIn) {
     return (
-      <main style={{ maxWidth: 480, margin: "8vh auto", padding: 24 }}>
+      <main className="admin-page" style={{ maxWidth: 480, margin: "8vh auto", padding: 24 }}>
         <section style={cardStyle}>
-          <p>VITALSGO · OPERATIONS</p>
+          <p><span className="vg-wordmark">Vitals<span>Go</span><i>.</i></span></p>
           <h1>Administrator sign in</h1>
           <p>Sign in with a provisioned platform administrator account.</p>
           {(authError || dataError) && <p role="alert">{authError || dataError}</p>}
@@ -250,9 +250,9 @@ export default function AdminPortal() {
   }
 
   return (
-    <main style={{ maxWidth: 1100, margin: "0 auto", padding: 24, color: "#20323b" }}>
+    <main className="admin-page" style={{ maxWidth: 1100, margin: "0 auto", padding: 24 }}>
       <header style={{ ...cardStyle, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
-        <div><p>VITALSGO · ADMIN PORTAL</p><h1>Platform operations</h1></div>
+        <div><p><span className="vg-wordmark">Vitals<span>Go</span><i>.</i></span></p><h1>Platform operations</h1></div>
         <button type="button" onClick={() => void signOut()}>Sign out</button>
       </header>
       <nav aria-label="Admin portal" style={{ marginBottom: 16 }}>
@@ -265,7 +265,7 @@ export default function AdminPortal() {
       {section === "Doctors" && <section style={cardStyle}>
         <h2>Doctors waiting for approval</h2>
         <p>Before approving, check the registration number with the medical council, and check with the hospital that the doctor works there.</p>
-        {doctors.length === 0 ? <p>No doctors are waiting.</p> : doctors.map((doctor) => <article key={doctor.id} style={{ borderTop: "1px solid #e6e9ed", padding: "14px 0" }}>
+        {doctors.length === 0 ? <p>No doctors are waiting.</p> : doctors.map((doctor) => <article key={doctor.id} style={{ borderTop: "1px solid var(--vg-border)", padding: "14px 0" }}>
           <strong>{doctor.name}</strong> · {doctor.specialty?.name ?? "No specialty"}
           <p>{doctor.hospital.name}, {doctor.hospital.city}</p>
           <p>{doctor.qualifications ?? "No qualifications"} · Reg. {doctor.registrationNumber ?? "missing"} · {doctor.medicalCouncil ?? "No council"}</p>
@@ -297,7 +297,7 @@ export default function AdminPortal() {
       </section>}
       {section === "Support" && <section style={cardStyle}>
         <h2>Traveler support queue</h2>
-        {tickets.length === 0 ? <p>No support requests have been received.</p> : tickets.map((ticket) => <article key={ticket.id} style={{ borderTop: "1px solid #e6e9ed", padding: "16px 0" }}>
+        {tickets.length === 0 ? <p>No support requests have been received.</p> : tickets.map((ticket) => <article key={ticket.id} style={{ borderTop: "1px solid var(--vg-border)", padding: "16px 0" }}>
           <h3>{ticket.subject}</h3>
           <p>{ticket.traveler}{ticket.email ? ` · ${ticket.email}` : ""} · {ticket.status.replaceAll("_", " ")}</p>
           <p>{ticket.message}</p>
@@ -339,7 +339,7 @@ export default function AdminPortal() {
             ? <p>No applications are waiting for review.</p>
             : verifications.filter((application) => application.status === "PENDING").map((application) => {
               const organization = application.hospital ?? application.accommodation;
-              return <article key={application.id} style={{ borderTop: "1px solid #e6e9ed", padding: "14px 0" }}>
+              return <article key={application.id} style={{ borderTop: "1px solid var(--vg-border)", padding: "14px 0" }}>
                 <strong>{organization?.name ?? application.entityType}</strong><p>{organization?.city}, {organization?.country} · {application.entityType.toLowerCase()}</p>
                 <button type="button" style={buttonStyle} onClick={() => void reviewApplication(application, "VERIFIED")}>Approve verification</button>
                 <button type="button" style={buttonStyle} onClick={() => void reviewApplication(application, "REJECTED")}>Reject</button>

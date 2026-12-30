@@ -20,10 +20,17 @@ export function Icon({ name, size = 20 }: { name: string; size?: number }) {
     home: <><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1z" /></>,
     journey: <><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4m8-4v4M4 10h16m3 2h-3m0 0 2-2m-2 2 2 2" /></>,
     profile: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+    compass: <><circle cx="12" cy="12" r="9.5" /><path d="m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3z" /></>,
+    bookings: <><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M8 2v4m8-4v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01" /></>,
+    locker: <><rect x="3" y="10" width="18" height="12" rx="2" /><path d="M7 10V7a5 5 0 0 1 10 0v3" /><circle cx="12" cy="16" r="1" /></>,
+    account: <><circle cx="12" cy="12" r="9.5" /><circle cx="12" cy="10" r="4" /><path d="M18 19.5a6 6 0 0 0-12 0" /></>,
+    care: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M8 12h8m-4-4v8" /></>,
+    emergency: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="M12 8v4m0 4h.01" /></>,
+    help: <><circle cx="12" cy="12" r="9.5" /><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 3-2.9 3m0 4h.01" /></>,
     menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
   };
   return (
-    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       {paths[name] ?? paths.cross}
     </svg>
   );

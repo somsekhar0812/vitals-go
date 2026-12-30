@@ -188,7 +188,7 @@ export default function PropertyPortal() {
     return (
       <main className="signin-page">
         <section className="signin-panel">
-          <div className="brand signin-brand"><span className="brand-mark">⌂</span><span>vitals<span className="brand-accent">go</span></span></div>
+          <div className="brand signin-brand"><span className="vg-wordmark">Vitals<span>Go</span><i>.</i></span></div>
           <span className="demo-label"><span />Property portal · demo</span>
           <p className="eyebrow">Property team</p>
           <h1>Sign in to your workspace</h1>
@@ -225,7 +225,7 @@ export default function PropertyPortal() {
   return (
     <div className="portal-shell">
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark">⌂</span><span>vitals<span className="brand-accent">go</span></span></div>
+        <div className="brand"><span className="vg-wordmark">Vitals<span>Go</span><i>.</i></span></div>
         <p className="workspace-label">WORKSPACE</p>
         <div className="hospital-switcher">
           <span className="hospital-mini">{initials(dashboard?.property.name ?? "Property")}</span>

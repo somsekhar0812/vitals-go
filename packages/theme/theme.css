@@ -1,0 +1,33 @@
+/* The VitalsGo look, shared by every website. The mobile app keeps the same
+   values in apps/mobile/src/theme/colors.ts, and a mobile test checks that the
+   two files match. Change both together. */
+:root {
+  --vg-background: #F3F8FC;
+  --vg-surface: #FFFFFF;
+  --vg-surface-raised: #E4F0F8;
+  --vg-text: #123B5D;
+  --vg-muted: #52616B;
+  --vg-primary: #123B5D;
+  --vg-primary-text: #FFFFFF;
+  --vg-secondary: #18A999;
+  --vg-secondary-text: #0B6F68;
+  --vg-accent: #F4C95D;
+  --vg-border: #D5E3ED;
+  --vg-tint: #E4F0F8;
+  --vg-teal-tint: #D5F4EF;
+  --vg-warm-tint: #FFF0C5;
+  --vg-warning-surface: #FFF0E9;
+  --vg-warning-text: #713F30;
+  --vg-error: #9B2C25;
+  --vg-success: #216E4E;
+
+  /* Website only */
+  --vg-primary-hover: #0C2C47;
+  --vg-warm-border: #EED9AD;
+  --vg-font: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+/* The VitalsGo wordmark: navy "Vitals", teal "Go", amber full stop. */
+.vg-wordmark { color: var(--vg-primary); font-family: var(--vg-font); font-weight: 600; letter-spacing: -.035em; line-height: 1.12; white-space: nowrap; }
+.vg-wordmark span { color: var(--vg-secondary); }
+.vg-wordmark i { color: var(--vg-accent); font-style: normal; font-weight: 800; }

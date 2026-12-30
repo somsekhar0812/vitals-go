@@ -1,6 +1,6 @@
 # VitalsGo traveler visual system
 
-**Status: implemented in the traveler app.** The current VitalsGo identity uses
+**Status: implemented in the mobile app, the traveler website and the portals.** The current VitalsGo identity uses
 deep navy, teal, warm amber and pale-blue surfaces with readable white cards
 and accessible typography. Use the supplied VitalsGo wordmark treatment
 consistently; do not add unverified service or integration claims from visual
@@ -27,7 +27,12 @@ references.
 
 ## Color tokens
 
-These values are the active shared mobile-app palette. Keep semantic warning,
+These values are shared by the mobile app and every website. Websites read them
+from `packages/theme/theme.css`; the mobile app keeps the same values in
+`apps/mobile/src/theme/colors.ts`. Change both together: the mobile test
+`colors.spec.ts` fails if they differ. Do not add new brand colors to a single app.
+
+Keep semantic warning,
 error and success colors distinct from brand colors.
 
 | Token | Value | Intended use |
@@ -41,13 +46,13 @@ error and success colors distinct from brand colors.
 | `color.page` | `#F3F8FC` | Main page background |
 | `color.surface` | `#FFFFFF` | Cards, sheets, fields |
 | `color.peach-soft` | `#FFF0E9` | Secondary callouts and warm emphasis |
-| `color.peach-ink` | `#8A5945` | Peach callout text/icons |
+| `color.peach-ink` | `#713F30` | Peach callout text/icons |
 | `color.lavender-soft` | `#EFEFFA` | Secondary progress and wellness cards |
 | `color.border` | `#D5E3ED` | Dividers, card outlines, input boundaries |
 | `color.success` | `#216E4E` | Success indicator with text/icon |
 | `color.warning` | `#875800` | Warning indicator with text/icon |
-| `color.danger` | `#B42318` | Destructive action and error indicator |
-| `color.focus` | `#0B6B65` | Visible keyboard focus ring |
+| `color.danger` | `#9B2C25` | Destructive action and error indicator |
+| `color.focus` | `#0B6F68` | Visible keyboard focus ring |
 
 Verify actual text and control contrast for each pair. Do not use accent or
 soft-fill colors as text colors. Maintain at least 4.5:1
@@ -84,8 +89,8 @@ preferences; allow text to wrap rather than clip.
 | `radius.feature` | `1.5rem` | Hero/summary card |
 | `radius.pill` | `999px` | Status chips and filter chips |
 | `space.1` … `space.8` | `0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3rem` | Consistent 4px-based rhythm |
-| `shadow.card` | `0 8px 24px rgb(34 67 55 / 7%)` | Subtle separation for primary cards |
-| `shadow.overlay` | `0 12px 32px rgb(34 67 55 / 12%)` | Menus, dialogs, and floating surfaces |
+| `shadow.card` | `0 8px 24px rgb(18 59 93 / 7%)` | Subtle separation for primary cards |
+| `shadow.overlay` | `0 12px 32px rgb(18 59 93 / 12%)` | Menus, dialogs, and floating surfaces |
 
 Prefer a subtle border over a shadow for repeated cards. Keep touch targets at
 least 44 by 44 CSS pixels, with adequate spacing between adjacent actions.

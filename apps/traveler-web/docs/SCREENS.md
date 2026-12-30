@@ -59,7 +59,7 @@ Explore, My Journey, Medical Locker and Profile.
 | 1 | Welcome/splash | 1 | **Implemented — static.** A saved session is restored and opens Home. |
 | 2 | Register/sign in | 2 | **Integrated.** Email/password accounts, emailed verification and password reset. An email is blocked after 5 failed sign-ins in 15 minutes. No phone codes. Email links need the SMTP settings. |
 | 3 | Personal profile setup | 3 | **Integrated.** Saves name, date of birth, language and emergency contact to the account. |
-| 4 | Home dashboard | 4 | **Implemented — static.** Shortcuts for guests and signed-in travelers; no live appointment summary. |
+| 4 | Home dashboard | 4 | **Implemented — static.** Same layout as the mobile app: emergency help, hospital search and quick links, for guests and signed-in travelers; no travel plan or live appointment summary. |
 | 5 | Search hospitals/doctors | 5 | **Integrated — synthetic data.** Pilot hospitals from `GET /api/hospitals` with a name/specialty filter. "Use my location" lists real, unverified and non-bookable hospitals from Google Places through the API; not tested in this check. No pagination controls. |
 | 6 | Hospital results | 5 | **Integrated — synthetic data.** Labelled sample cards; no sort or advanced filters. |
 | 7 | Hospital details | 6 | **Integrated — synthetic data.** Hospital details and its doctors. |
