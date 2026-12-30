@@ -4,6 +4,8 @@
   "main": "site-worker.ts",
   "compatibility_date": "2026-12-15",
   "observability": { "enabled": true },
-  "assets": { "directory": "../../apps/provider-portal/.next-static", "binding": "ASSETS", "run_worker_first": true },
-  "services": [{ "binding": "API", "service": "vitalsgo-api" }]
+  "assets": { "directory": "../../apps/provider-portal/.next-static", "binding": "ASSETS", "run_worker_first": true }
+  // The API is on Render; its address comes from API_ORIGIN in apps/api/.env.production.
+  // To run it in a Cloudflare Container instead, deploy it with "pnpm cloud:api" and use this line:
+  // "services": [{ "binding": "API", "service": "vitalsgo-api" }]
 }

@@ -14,7 +14,8 @@ import { createInterface } from "node:readline";
 const { parse } = createRequire(new URL("../apps/api/package.json", import.meta.url))("dotenv");
 const SETTINGS_FILE = "apps/api/.env.production";
 const SITES = { web: "traveler-web", hospital: "provider-portal", admin: "admin-portal" };
-const REQUIRED = ["DATABASE_URL", "APP_URL", "CORS_ORIGINS", "STORAGE_ENDPOINT", "STORAGE_BUCKET", "STORAGE_ACCESS_KEY_ID", "STORAGE_SECRET_ACCESS_KEY", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM"];
+/** Everything the API needs when it runs in a Cloudflare Container. On Render, set these there instead. */
+const CONTAINER_SETTINGS = ["DATABASE_URL", "APP_URL", "CORS_ORIGINS", "STORAGE_ENDPOINT", "STORAGE_BUCKET", "STORAGE_ACCESS_KEY_ID", "STORAGE_SECRET_ACCESS_KEY", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM"];
 const NEVER_LIVE = ["SAMPLE_STAFF_PASSWORD", "SAMPLE_TRAVELER_PASSWORD", "BOOTSTRAP_ADMIN_PASSWORD"];
 
 function run(command, args, env = {}) {
@@ -30,13 +31,13 @@ function stop(message) {
 }
 
 /** Names what is wrong without printing any value. */
-function settings() {
-  if (!existsSync(SETTINGS_FILE)) stop(`Create ${SETTINGS_FILE} first. See docs/DEPLOY.md, step 3.`);
+function settings(required) {
+  if (!existsSync(SETTINGS_FILE)) stop(`Create ${SETTINGS_FILE} first. See docs/DEPLOY.md.`);
   const values = parse(readFileSync(SETTINGS_FILE));
-  const problems = REQUIRED.filter((name) => !values[name]).map((name) => `${name} is empty`);
+  const problems = required.filter((name) => !values[name]).map((name) => `${name} is empty`);
   if (/@(localhost|127\.0\.0\.1)[:/]/.test(values.DATABASE_URL ?? "")) problems.push("DATABASE_URL points to this computer, not an online database");
   if (values.DATABASE_URL && !/sslmode=(require|verify-full)/.test(values.DATABASE_URL)) problems.push("DATABASE_URL must end with sslmode=require");
-  for (const name of ["APP_URL", "CORS_ORIGINS"]) {
+  for (const name of ["APP_URL", "CORS_ORIGINS", "API_ORIGIN"]) {
     for (const address of (values[name] ?? "").split(",").filter(Boolean)) {
       if (!/^https:\/\/[^/\s]+$/.test(address.trim())) problems.push(`${name} must use https:// addresses with nothing after the name`);
     }
@@ -57,18 +58,18 @@ function ask(question, hidden = false) {
 
 const target = process.argv[2];
 if (target === "check") {
-  settings();
+  settings(["DATABASE_URL", "API_ORIGIN"]);
   console.log("Live settings look complete.");
   wrangler("whoami");
 } else if (target === "database") {
-  run("pnpm", ["db:migrate:deploy"], { DATABASE_URL: settings().DATABASE_URL });
+  run("pnpm", ["db:migrate:deploy"], { DATABASE_URL: settings(["DATABASE_URL"]).DATABASE_URL });
 } else if (target === "first-admin") {
-  const { DATABASE_URL } = settings();
+  const { DATABASE_URL } = settings(["DATABASE_URL"]);
   const email = await ask("Admin email (a real one you can open): ");
   const password = await ask("New password, 12 or more characters (hidden while you type): ", true);
   run("pnpm", ["db:bootstrap-admin"], { DATABASE_URL, BOOTSTRAP_ADMIN_EMAIL: email, BOOTSTRAP_ADMIN_PASSWORD: password });
 } else if (target === "api") {
-  const values = settings();
+  const values = settings(CONTAINER_SETTINGS);
   const folder = mkdtempSync(join(tmpdir(), "vitalsgo-"));
   const file = join(folder, "secrets.json");
   try {
@@ -80,9 +81,10 @@ if (target === "check") {
     rmSync(folder, { recursive: true, force: true });
   }
 } else if (target in SITES) {
+  const { API_ORIGIN } = settings(["API_ORIGIN"]);
   run("pnpm", ["--filter", "./packages/*", "build"]);
   run("pnpm", ["--filter", `@vitalsgo/${SITES[target]}`, "build"], { STATIC_SITE: "1", NEXT_TELEMETRY_DISABLED: "1" });
-  wrangler("deploy", "-c", `${target}.wrangler.jsonc`);
+  wrangler("deploy", "-c", `${target}.wrangler.jsonc`, "--var", `API_ORIGIN:${API_ORIGIN}`);
 } else {
   stop("Choose one: check, database, first-admin, api, web, hospital or admin.");
 }

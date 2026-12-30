@@ -1,36 +1,27 @@
-# Put VitalsGo online with Cloudflare
+# Put VitalsGo online
 
-Each part is hosted separately and can be updated on its own.
+Each part is hosted separately and can be updated on its own. This is the free
+setup, for testing with made-up data.
 
-| Part | Folder | Cloudflare name | Example address | Update it with |
-| --- | --- | --- | --- | --- |
-| Mobile website | `apps/traveler-web` | `vitalsgo-web` | `app.yourdomain.com` | `pnpm cloud:web` |
-| Hospital portal | `apps/provider-portal` | `vitalsgo-hospital` | `hospital.yourdomain.com` | `pnpm cloud:hospital` |
-| Admin portal | `apps/admin-portal` | `vitalsgo-admin` | `admin.yourdomain.com` | `pnpm cloud:admin` |
-| API (backend) | `apps/api` | `vitalsgo-api` | `api.yourdomain.com` | `pnpm cloud:api` |
-| Medical files | - | R2 bucket | private | already set up |
-| Database | `apps/api/prisma` | not on Cloudflare | private | `pnpm cloud:database` |
-| Mobile app | `apps/mobile` | app stores | - | Expo, step 7 |
+| Part | Folder | Where | Update it |
+| --- | --- | --- | --- |
+| Mobile website | `apps/traveler-web` | Cloudflare `vitalsgo-web` | `pnpm cloud:web` |
+| Hospital portal | `apps/provider-portal` | Cloudflare `vitalsgo-hospital` | `pnpm cloud:hospital` |
+| Admin portal | `apps/admin-portal` | Cloudflare `vitalsgo-admin` | `pnpm cloud:admin` |
+| API (backend) | `apps/api`, `render.yaml` | Render `vitalsgo-api` | Automatic after a push to `main` that passes its checks |
+| Database | `apps/api/prisma` | Neon | `pnpm cloud:database` |
+| Medical files | - | Cloudflare R2, private | - |
+| Email | - | Resend | - |
+| Mobile app | `apps/mobile` | Expo | Step 6 |
 
-**What is free:** the three websites work on Cloudflare's free plan, and so does
-Neon for testing. **What is not:** the API.
-
-The three websites are plain files on Workers. The API is a normal Node.js
-server, so it runs in a **Cloudflare Container**. Containers need the **Workers
-Paid plan** (from $5 a month; check the
-[current prices](https://developers.cloudflare.com/containers/platform/pricing/)).
-The way this setup runs containers is marked "beta" by Cloudflare.
-
-**Database:** VitalsGo uses PostgreSQL, which Cloudflare does not host. Its own
-database, D1, is a different type and would mean rewriting the backend. Use a
-PostgreSQL service; step 2 uses Neon.
+**Limits of the free setup:** Render stops the API after 15 minutes without
+visitors, and waking it takes about a minute; the websites show a "starting"
+message. Resend sends up to 100 emails a day. Neon allows 1 GB and 100 compute
+hours a month.
 
 ## 1. Cloudflare
 
-1. Turn on the **Workers Paid** plan: Workers & Pages, then Plans.
-2. Make sure your domain is in this Cloudflare account. If you bought it
-   elsewhere, choose **Add a domain** and change its nameservers as shown.
-3. Connect this computer. A browser window opens for you to approve:
+Connect this computer. A browser window opens for you to approve:
 
 ```bash
 pnpm cloud:login
@@ -49,48 +40,59 @@ next month, so move to a paid plan before real users
 3. Click **Connect**, turn **Connection pooling off**, and copy the address. It
    must end with `sslmode=require`; delete anything after that.
 
-## 3. Live settings
-
-Create `apps/api/.env.production`. Git ignores it. Never use the values from
-your test database here.
-
-```
-DATABASE_URL=postgresql://...?sslmode=require
-APP_URL=https://app.yourdomain.com
-CORS_ORIGINS=https://app.yourdomain.com
-STORAGE_ENDPOINT=
-STORAGE_BUCKET=
-STORAGE_ACCESS_KEY_ID=
-STORAGE_SECRET_ACCESS_KEY=
-SMTP_HOST=
-SMTP_PORT=587
-SMTP_USER=
-SMTP_PASSWORD=
-MAIL_FROM=VitalsGo <no-reply@yourdomain.com>
-GOOGLE_MAPS_API_KEY=
-```
-
-Use a separate R2 bucket for the live site, so test files never mix with real
-ones. Then check the file and your login:
-
-```bash
-pnpm cloud:check
-```
-
-## 4. Put it online
-
-Start Docker, then run these one at a time:
+Save it as `DATABASE_URL` in `apps/api/.env.production`, which Git ignores. Then
+create the tables:
 
 ```bash
 pnpm cloud:database
 ```
 
+**Do not run `pnpm db:seed` on the live database.** It adds sample hospitals and
+logins, and refuses unless you force it.
+
+## 3. Email: Resend
+
+1. At [resend.com](https://resend.com), open **Domains**, add your domain and
+   create the DNS records it shows. Wait until it says **Verified**.
+2. Open **API Keys** and create a key with **Sending access** only.
+
+Until a domain is verified, `MAIL_FROM` can be `VitalsGo <onboarding@resend.dev>`,
+but Resend then delivers only to your own Resend account address.
+
+## 4. API: Render
+
+1. In the [Render dashboard](https://dashboard.render.com), choose **New,
+   Blueprint**, and connect the GitHub repository. Render reads `render.yaml`.
+2. Fill in the values it asks for:
+
+| Name | Value |
+| --- | --- |
+| `DATABASE_URL` | The address in `apps/api/.env.production` |
+| `STORAGE_ENDPOINT`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` | Your R2 values |
+| `SMTP_PASSWORD` | Your Resend API key |
+| `MAIL_FROM` | `VitalsGo <no-reply@yourdomain.com>` |
+
+3. Choose **Deploy Blueprint** and wait for **Live**. Open its address with
+   `/api/health/ready` at the end. It should say `"ok"`.
+
+Email uses port 2587 because Render's free plan blocks the usual ones.
+
+## 5. Websites
+
+Add the API's address to `apps/api/.env.production`:
+
+```
+API_ORIGIN=https://YOUR-API.onrender.com
+```
+
+Then run these one at a time:
+
 ```bash
-pnpm cloud:first-admin
+pnpm cloud:check
 ```
 
 ```bash
-pnpm cloud:api
+pnpm cloud:first-admin
 ```
 
 ```bash
@@ -105,40 +107,25 @@ pnpm cloud:hospital
 pnpm cloud:admin
 ```
 
-The first API upload can take several minutes, and Cloudflare may need a few
-more before it answers.
+To check it: create an account with your own email, add a hospital and a staff
+login in the admin portal (see the [runbook](RUNBOOK.md#add-a-real-hospital)),
+then book, confirm and cancel a visit from a real phone.
 
-**Do not run `pnpm db:seed` on the live database.** It adds sample hospitals and
-sample logins, and refuses unless you force it.
+**Your own domain:** for each website, open **Workers & Pages** in Cloudflare,
+choose it, then **Settings, Domains & Routes, Add, Custom domain**. Afterwards,
+change `APP_URL` in `render.yaml` to the new address.
 
-## 5. Connect your domain
+**To undo a website update:** `pnpm --filter @vitalsgo/cloudflare exec wrangler rollback -c web.wrangler.jsonc`
+(or `hospital`, `admin`). On Render, use **Rollback** on an earlier deploy. This
+does not undo database changes.
 
-For each of the four, open **Workers & Pages**, choose the name, then
-**Settings, Domains & Routes, Add, Custom domain**, and type its address from
-the table above.
-
-## 6. Check it
-
-1. Open `https://app.yourdomain.com/api/health/ready`. It should say `"ok"`.
-2. Create an account with your own email and click the link you receive.
-3. Sign in to the admin portal, add a hospital and a staff login, then add a
-   doctor and times. The steps are in the [runbook](RUNBOOK.md#add-a-real-hospital).
-4. Book, confirm and cancel one visit from a real phone.
-
-**The API sleeps after 30 minutes without visitors.** The next visit takes a few
-seconds longer.
-
-**To undo an update:** `pnpm --filter @vitalsgo/cloudflare exec wrangler rollback -c web.wrangler.jsonc`
-(or `api`, `hospital`, `admin`). This does not undo database changes, so take a
-database backup before each `pnpm cloud:database`.
-
-## 7. Mobile app
+## 6. Mobile app
 
 You need a free account at [expo.dev](https://expo.dev). From `apps/mobile`:
 
 1. `npx eas-cli@latest login`, then `npx eas-cli@latest init`.
 2. Tell the app where your API is, for test and live builds:
-   `npx eas-cli@latest env:create --name EXPO_PUBLIC_API_URL --value https://api.yourdomain.com --visibility plaintext --environment preview --environment production`
+   `npx eas-cli@latest env:create --name EXPO_PUBLIC_API_URL --value https://YOUR-API.onrender.com --visibility plaintext --environment preview --environment production`
 3. Build an Android file you can install and share for testing:
    `npx eas-cli@latest build --profile preview --platform android`
 
@@ -150,3 +137,11 @@ changed after publishing.
 
 Finish the open items in [security.md](security.md): virus scanning, an approved
 privacy policy, two-step login for staff and an independent security review.
+
+## Moving the API to Cloudflare later
+
+This needs the Workers Paid plan (from $5 a month; see the
+[prices](https://developers.cloudflare.com/containers/platform/pricing/)). It is
+already built: add the settings listed in `scripts/cloud.mjs` to
+`apps/api/.env.production`, run `pnpm cloud:api`, and turn on the `services` line
+in the three website files in `infrastructure/cloudflare`.
