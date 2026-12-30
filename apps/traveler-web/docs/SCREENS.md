@@ -4,32 +4,29 @@ This checklist follows the exact 32 screen names, order and 15 route groups in
 `vitalsgo/docs/design/SCREEN-REGISTRY.md`. The registry remains a design
 inventory; these statuses describe only what is present in this traveler UI.
 
+**Last checked:** 30 December 2026, against `components/TravelerApp.tsx` and a
+local browser and API run. This covers the traveler **web** app only, not
+`apps/mobile`.
+
+| Result | Screens | Count |
+| --- | --- | ---: |
+| Working | 1–13, 19–23, 27–28 | 20 |
+| Built, but no visible link opens it | 30 | 1 |
+| Browser-only demo | 14–18, 25–26 | 7 |
+| Partial or not available | 24, 29, 31–32 | 4 |
+
+"Working" means it works with synthetic sample data. No hospital, property or
+booking here is real.
+
 ## Status key
 
-- **Integrated — synthetic data:** the screen calls the real VitalsGo API and
-  reflects persisted records. The underlying records are clearly-labelled
-  synthetic fixtures and are never provider-confirmed.
-- **Implemented — demo UI:** the screen/interaction is present, but data and
-  outcomes are synthetic and are not backed by a service.
-- **Partial — demo UI:** some of the screen is present; the missing scope is
-  called out below.
-- **Unavailable — demo UI:** the user sees an explicit unavailable state, but
-  the requested operation is not performed.
-- **Not implemented:** there is no matching traveler screen yet.
-
-**Live slice (calls the real API):** account auth and profile, the support
-ticket flow, and the **discovery → booking vertical slice** — `explore`
-(pilot hospital list), `hospital-details`, `doctor-profile`, `slots`,
-`appointment-details`, `booking-review`, `booking-confirmation`, and
-`journey` (My Journey). These call the NestJS API (proxied through Next's
-`/api` rewrite) and persist records in PostgreSQL. Appointments are created
-with an `Idempotency-Key` and reported as `confirmationStatus: not_confirmed`.
-
-The remaining screens (Medical Locker, consent/share, accommodation,
-notifications, privacy/security, feedback, trip) still use the synthetic
-`lib/demo-api.ts` adapter and perform no API calls. A demo success on those
-must not be read as a real service response, booking, payment, upload, consent,
-notification, review, or deletion.
+- **Integrated — synthetic data:** calls the VitalsGo API and saves to or reads
+  from PostgreSQL. Hospitals, doctors, slots and stays are labelled samples.
+- **Implemented — static:** complete, and needs no API.
+- **Demo — browser only:** interactive, but data stays in this browser. Nothing
+  is uploaded, shared, sent or enforced by a server.
+- **Partial:** some of the screen works; the gap is stated.
+- **Not available:** the app shows "Not available yet" or has no link to it.
 
 ## Fifteen primary route groups
 
@@ -49,7 +46,7 @@ Explore, My Journey, Medical Locker and Profile.
 | 7 | `/doctors/:doctorId` | 8 | `doctor-profile` |
 | 8 | `/appointments/new` | 9–11 | `slots`, `appointment-details`, `booking-review` |
 | 9 | `/appointments/:appointmentId/confirmation` | 12 | `booking-confirmation` |
-| 10 | `/journey` | 13, 19 | `journey`, `trip`, `appointment-detail` |
+| 10 | `/journey` | 13, 19 | `journey`, `reschedule`, `trip` |
 | 11 | `/locker` | 14–18 | `locker`, `document-detail`, `share`, `share-revoked` (consent management/revoke preview) |
 | 12 | `/stays` | 20–22 | `stay-search`, `stay-detail`, `stay-reservation`, `stay-confirmation` |
 | 13 | `/profile/settings` | 23–26, 29, 32 | `profile`, `settings`, `security`, `notifications`, `notification-preferences`, `preferences`, `privacy`, `logout`, `deletion` |
@@ -60,52 +57,53 @@ Explore, My Journey, Medical Locker and Profile.
 
 | # | Exact traveler screen name | Group | Status in this implementation |
 | --- | --- | ---: | --- |
-| 1 | Welcome/splash | 1 | **Implemented — demo UI.** Welcome screen and onboarding entry; no returning-session lookup. |
-| 2 | Register/sign in | 2 | **Partial — demo UI.** Email/password sign-in and registration mode with validation; no OTP or auth API. Password recovery clearly reports that it is unavailable. Credentials are not sent or stored. |
-| 3 | Personal profile setup | 3 | **Implemented — demo UI.** First-run sample form has required name and optional profile details; values are not saved or sent. |
-| 4 | Home dashboard | 4 | **Partial — demo UI.** Responsive dashboard and discovery shortcuts use fixed sample content; no server loading, account-specific empty state, or data error. |
-| 5 | Search hospitals/doctors | 5 | **Integrated — synthetic data.** Explore loads real pilot hospitals from `GET /api/hospitals` with loading/empty/error states, plus a client-side name/specialty filter. The separate "nearby providers" search uses a server-side DoctorsAPI route. Server-side query filters/pagination are available in the API but not yet surfaced as UI controls. |
-| 6 | Hospital results | 5 | **Integrated — synthetic data.** Real hospital cards are rendered from the API and labelled as synthetic/not-a-real-facility; sort and advanced filters are not yet exposed. |
-| 7 | Hospital details | 6 | **Integrated — synthetic data.** `GET /api/hospitals/:id` for details and `GET /api/hospitals/:id/doctors` for the care team, with loading/empty/error states. |
-| 8 | Doctor profile | 7 | **Integrated — synthetic data.** Real doctor record (name, specialty, qualifications) carried from the hospital's doctor list; drives slot selection. |
-| 9 | Select appointment date/time | 8 | **Integrated — synthetic data.** `GET /api/doctors/:id/slots?date=` with a date picker; shows real times, booked state, no-slots empty state, and error state. The server revalidates the slot at submit. |
-| 10 | Appointment details | 8 | **Integrated — synthetic data.** Collects reason/notes which are sent to the API with the booking request and persisted. |
-| 11 | Review/confirm booking | 8 | **Integrated — synthetic data.** Submits `POST /api/appointments` with an `Idempotency-Key` (duplicate-tap safe); surfaces server validation/conflict errors. Not a provider-confirmed booking. |
-| 12 | Booking confirmation | 9 | **Integrated — synthetic data.** Shows the real `VG-…` reference and the server's not-confirmed message. |
-| 13 | My appointments/My Journey | 10 | **Integrated — synthetic data.** `GET /api/appointments/me` with upcoming/past split, loading/empty/error states, and server-backed cancel; now a bottom-nav destination. |
-| 14 | Medical Locker | 11 | **Partial — demo UI.** Fixed synthetic document metadata and privacy explanation; no patient-owned API list or empty/loading states. |
-| 15 | Upload medical document | 11 | **Unavailable — demo UI.** Add-document action explains protected uploads are unavailable; no file is selected, uploaded, or registered. |
-| 16 | Medical document details | 11 | **Partial — demo UI.** Synthetic metadata and non-sensitive placeholder preview; no authorized record fetch or protected download. |
-| 17 | Share records/give consent | 11 | **Partial — demo UI.** Recipient, purpose, duration and explicit consent form; submission only shows a local simulation and grants no access. |
-| 18 | Manage sharing/revoke access | 11 | **Implemented — demo UI.** Local consent state, explicit revoke confirmation and revoked feedback are interactive; no real grant, access log, or API action exists. |
-| 19 | Healthcare trip overview | 10 | **Partial — demo UI.** Static sample trip timeline/checklist; no trip service, dynamic appointment/stay state, or loading/empty/error states. |
-| 20 | Accommodation search | 12 | **Partial — demo UI.** Synthetic property text search and empty state; dates/guest/type filters, live inventory, prices, and API search are unavailable. |
-| 21 | Accommodation details | 12 | **Partial — demo UI.** Synthetic property information with explicit source disclaimer; no verified policies, inventory, availability, or price. |
-| 22 | Accommodation reservation/confirmation | 12 | **Implemented — demo UI.** Required-field review and simulated request/confirmation; no property receives a request, no room is held, and no payment occurs. |
-| 23 | Profile/settings | 13 | **Partial — demo UI.** Sample profile and local settings form; accessibility options immediately apply in the preview, but settings are not saved to an account. |
-| 24 | Security settings | 13 | **Partial — demo UI.** Security guidance and unavailable feedback for unsupported controls; no password or verification setting is changed. |
-| 25 | Notifications | 13 | **Implemented — demo UI.** Static sample notification list and link to preferences; not a live feed and no notification-detail lookup. |
-| 26 | Notification preferences | 13 | **Implemented — demo UI.** Preference toggles and save feedback work locally; no preference API call or actual notification is made. |
-| 27 | Help/support | 14 | **Partial — demo UI.** Local FAQ and a support-request form are present; no remote help content or support request is sent. |
-| 28 | Support ticket details | 14 | **Implemented — demo UI.** Sample ticket detail follows the request form; no ticket is sent or persisted and no API status is available. |
-| 29 | Privacy/consent settings | 13 | **Partial — demo UI.** Informational privacy and consent guidance; no account-level consent settings are loaded or changed. |
-| 30 | Emergency information | 15 | **Implemented — demo UI.** General safety guidance advises contacting local emergency services; no unverified local phone number or emergency-service claim is shown. |
-| 31 | Reviews/feedback | 15 | **Implemented — demo UI.** Required feedback form and local success feedback; no review is submitted or published. |
-| 32 | Sign out/account deletion | 13 | **Partial — demo UI.** Sign-out and deletion-confirmation previews; there is no authenticated session to end or deletion request sent. |
+| 1 | Welcome/splash | 1 | **Implemented — static.** A saved session is restored and opens Home. |
+| 2 | Register/sign in | 2 | **Integrated.** Email/password accounts and sessions. An email is blocked after 5 failed sign-ins in 15 minutes. No OTP, email verification or password reset. |
+| 3 | Personal profile setup | 3 | **Integrated.** Saves name, date of birth, language and emergency contact to the account. |
+| 4 | Home dashboard | 4 | **Implemented — static.** Shortcuts for guests and signed-in travelers; no live appointment summary. |
+| 5 | Search hospitals/doctors | 5 | **Integrated — synthetic data.** Pilot hospitals from `GET /api/hospitals` with a name/specialty filter. "Use my location" lists real, unverified and non-bookable hospitals from Google Places through the API; not tested in this check. No pagination controls. |
+| 6 | Hospital results | 5 | **Integrated — synthetic data.** Labelled sample cards; no sort or advanced filters. |
+| 7 | Hospital details | 6 | **Integrated — synthetic data.** Hospital details and its doctors. |
+| 8 | Doctor profile | 7 | **Integrated — synthetic data.** In-person visits only; video is shown as unavailable. |
+| 9 | Select appointment date/time | 8 | **Integrated — synthetic data.** Next 10 days. The server checks the slot again on submit. Demo slots cover 21 days from the last `pnpm db:seed`. |
+| 10 | Appointment details | 8 | **Integrated — synthetic data.** Reason and notes are saved with the request. |
+| 11 | Review/confirm booking | 8 | **Integrated — synthetic data.** Safe against double taps; shows server conflict errors. |
+| 12 | Booking confirmation | 9 | **Integrated — synthetic data.** Real `VG-…` reference; clearly not confirmed by a provider. |
+| 13 | My appointments/My Journey | 10 | **Integrated — synthetic data.** Upcoming and past appointments, plus stay requests. Requested and upcoming confirmed appointments can be cancelled or rescheduled; a rescheduled one needs hospital confirmation again. |
+| 14 | Medical Locker | 11 | **Demo — browser only.** Sample and added document names are kept in browser storage; no API. |
+| 15 | Upload medical document | 11 | **Demo — browser only.** Records the file name and size only. The file is not uploaded or stored. |
+| 16 | Medical document details | 11 | **Demo — browser only.** Category and removal work locally; no preview or download. |
+| 17 | Share records/give consent | 11 | **Demo — browser only.** Records a local grant. Nobody receives access. |
+| 18 | Manage sharing/revoke access | 11 | **Demo — browser only.** Local history and revoke; no server enforcement or access log. |
+| 19 | Healthcare trip overview | 10 | **Integrated — synthetic data.** Uses the traveler's real appointment and stay requests; the records step counts browser-only documents. |
+| 20 | Accommodation search | 12 | **Integrated — synthetic data.** Sample stays from the API with a text filter; no date, guest or type filters. |
+| 21 | Accommodation details | 12 | **Integrated — synthetic data.** Indicative sample rate only; policies, taxes and live availability are not provided. |
+| 22 | Accommodation reservation/confirmation | 12 | **Integrated — synthetic data.** Saves a request that property staff can confirm in their portal. No payment and no traveler cancellation. |
+| 23 | Profile/settings | 13 | **Integrated.** Saves name, language, emergency contact and accessibility choices. Email and phone cannot be changed; the interface stays in English. |
+| 24 | Security settings | 13 | **Not available.** No password change, two-step verification or session list; no visible link. |
+| 25 | Notifications | 13 | **Demo — browser only.** Sample items; nothing is delivered. |
+| 26 | Notification preferences | 13 | **Demo — browser only.** Choices are saved in this browser and do not affect any message. |
+| 27 | Help/support | 14 | **Integrated.** Contact support opens from Profile. The FAQ is linked only after sending a ticket, and it wrongly says booking is unavailable. |
+| 28 | Support ticket details | 14 | **Integrated.** Tickets are saved and appear in the admin queue. The traveler sees the new ticket ID, but no ticket list, replies or status updates. |
+| 29 | Privacy/consent settings | 13 | **Partial.** Short privacy information only; no consent settings, and not an approved privacy policy. |
+| 30 | Emergency information | 15 | **Built, but not reachable.** Shows India numbers (112, 108, 102), but no visible button opens it. Numbers need review before release. |
+| 31 | Reviews/feedback | 15 | **Not available.** No API; no visible link. |
+| 32 | Sign out/account deletion | 13 | **Partial.** Sign-out ends the server session. Account deletion has no API and no visible link. |
 
-## Integration dependencies and verification
+## Known gaps
 
-- Authentication and profile screens need the agreed identity API and server
-  session before account creation, OTP, profile setup, sign-in/out or deletion
-  can be real.
-- Discovery, booking, medical records/consent, accommodation, notifications,
-  help/tickets and reviews need the corresponding agreed API contracts and
-  authenticated authorization. The existing UI intentionally stays on
-  synthetic data until those services are available.
-- Medical file transfer additionally requires the contract-backed protected
-  upload flow and private object storage. No real patient files should be used
-  in this preview.
-- `npm run typecheck` and `npm run build` pass. A browser smoke test exercised
-  welcome → demo home → doctor text search → doctor profile → sample slot →
-  review → simulated appointment confirmation. No component-test framework is
-  configured, so no automated UI test was added.
+- Fix first: add a visible link to Emergency information, and correct the Help
+  FAQ answer that says booking is unavailable.
+- API routes still missing: OTP, account deletion, medical documents, consents,
+  notifications, help content and reviews.
+- Medical file upload also needs private storage, file scanning and enforced
+  consent. Do not use real patient files in this preview.
+- Hospitals, slots, stays and prices need real partners before any booking can
+  be described as confirmed.
+
+## Checks
+
+- Browser: sign-up, booking, reschedule and cancel; the five main tabs at 375 px.
+- API: access control, double-booking protection, stay requests, support
+  tickets and hospital confirmation.
+- There are no automated UI tests, and no full accessibility check was done.
