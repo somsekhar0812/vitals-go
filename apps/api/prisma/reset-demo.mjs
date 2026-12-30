@@ -13,6 +13,9 @@ import { PrismaClient } from "@prisma/client";
 const prisma = new PrismaClient();
 
 async function main() {
+  if (!/@(localhost|127\.0\.0\.1|\[::1\])(:|\/)/.test(process.env.DATABASE_URL ?? "")) {
+    throw new Error("Refusing to clear a database that is not on this computer.");
+  }
   await prisma.appointmentEvent.deleteMany({});
   await prisma.appointment.deleteMany({});
   await prisma.accommodationBooking.deleteMany({});

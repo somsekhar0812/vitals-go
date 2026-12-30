@@ -80,11 +80,9 @@ same navigation and design system. Provider/admin portals are a later milestone.
   `pnpm -r --if-present build`, and `pnpm test` pass. Browser smoke checks
   verified the traveler booking-details step, provider dashboard and
   metadata-only records view, property dashboard, and admin sign-in entry.
-- **Not implemented:** OTP delivery/MFA, verified provider/property data,
-  external booking integrations, private medical file upload/download,
-  consent creation/revocation, remaining traveler support/notification/privacy
-  routes, complete portal frontend integration, automated UI tests, and
-  production deployment.
+- **Not implemented:** phone codes/MFA, verified provider/property data,
+  external booking integrations, a confirmed government registry connection,
+  virus scanning, automated UI tests, and production deployment.
 
 ## Completion reporting
 

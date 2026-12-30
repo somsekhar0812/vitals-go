@@ -3,13 +3,17 @@ import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { apiError } from "./api-error.js";
 import { PrismaService } from "../database/prisma.service.js";
+import { NotificationsService } from "../notifications/notifications.service.js";
 
 const ACTIVE_APPOINTMENT_STATES = ["REQUESTED", "CONFIRMED"] as const;
 const TIME_ZONE = "Asia/Kolkata";
 
 @Injectable()
 export class AppointmentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async create(patientId: string, input: unknown, idempotencyKey?: string) {
     const key = this.normalizeIdempotencyKey(idempotencyKey);
@@ -24,7 +28,7 @@ export class AppointmentsService {
         include: {
           slot: true,
           doctor: { select: { name: true } },
-          hospital: { select: { name: true, address: true, city: true } },
+          hospital: { select: { name: true, address: true, city: true, isSample: true } },
         },
       });
       if (prior) return this.publicAppointment(prior);
@@ -50,11 +54,13 @@ export class AppointmentsService {
     const notes = this.optionalText(body.notes, "notes", 2000);
     const slot = await this.prisma.appointmentSlot.findUnique({
       where: { id: slotId },
-      include: { doctor: true },
+      include: { doctor: { include: { hospital: { select: { verificationStatus: true } } } } },
     });
     if (
       !slot ||
       slot.doctorId !== doctorId ||
+      slot.startsAt <= new Date() ||
+      !this.isBookable(slot.doctor) ||
       this.dateAtHospitalTime(slot.startsAt) !== date
     ) {
       throw apiError(
@@ -66,11 +72,15 @@ export class AppointmentsService {
 
     let appointment;
     try {
-      appointment = await this.prisma.$transaction(
+      appointment = await this.serializable(
       async (tx) => {
         await tx.$queryRaw`
           SELECT pg_advisory_xact_lock(hashtext(${patientId}))::text AS lock
         `;
+        const active = await tx.user.count({ where: { id: patientId, status: "ACTIVE" } });
+        if (!active) {
+          throw apiError(HttpStatus.UNAUTHORIZED, "AUTHENTICATION_REQUIRED", "Authentication is required");
+        }
         const existing = await tx.appointment.findMany({
           where: {
             travelerId: patientId,
@@ -120,19 +130,18 @@ export class AppointmentsService {
             events: {
               create: {
                 eventType: "REQUESTED",
-                details: { source: "synthetic_demo" },
+                details: { source: "traveler_app" },
               },
             },
           },
           include: {
             slot: true,
             doctor: { select: { name: true } },
-            hospital: { select: { name: true, address: true, city: true } },
+            hospital: { select: { name: true, address: true, city: true, isSample: true } },
           },
         });
         return created;
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
     } catch (error) {
       // Concurrent request with the same idempotency key won the race: return
@@ -149,7 +158,7 @@ export class AppointmentsService {
           include: {
             slot: true,
             doctor: { select: { name: true } },
-            hospital: { select: { name: true, address: true, city: true } },
+            hospital: { select: { name: true, address: true, city: true, isSample: true } },
           },
         });
         if (prior) return this.publicAppointment(prior);
@@ -157,7 +166,24 @@ export class AppointmentsService {
       throw error;
     }
 
+    await this.notifications.appointmentChanged(appointment.id, "requested");
     return this.publicAppointment(appointment);
+  }
+
+  /**
+   * Under strict isolation PostgreSQL can stop one of two unrelated bookings and
+   * ask for it to be run again. Nothing was saved, so running it again is safe.
+   */
+  private async serializable<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      } catch (error) {
+        const retry = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034";
+        if (!retry || attempt >= 6) throw error;
+        await new Promise((resolve) => setTimeout(resolve, attempt * 15 + Math.random() * 40));
+      }
+    }
   }
 
   private normalizeIdempotencyKey(value: unknown): string | null {
@@ -190,7 +216,7 @@ export class AppointmentsService {
         include: {
           slot: true,
           doctor: { select: { name: true } },
-          hospital: { select: { name: true, address: true, city: true } },
+          hospital: { select: { name: true, address: true, city: true, isSample: true } },
         },
         orderBy: { createdAt: "desc" },
         skip: (page - 1) * limit,
@@ -216,7 +242,7 @@ export class AppointmentsService {
       include: {
         slot: true,
         doctor: { select: { name: true } },
-        hospital: { select: { name: true, address: true, city: true } },
+        hospital: { select: { name: true, address: true, city: true, isSample: true } },
       },
     });
     if (!appointment) throw this.notFound();
@@ -225,7 +251,7 @@ export class AppointmentsService {
 
   async cancel(patientId: string, appointmentId: string) {
     if (!this.isUuid(appointmentId)) throw this.notFound();
-    return this.prisma.$transaction(async (tx) => {
+    const cancelled = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`
         SELECT pg_advisory_xact_lock(hashtext(${patientId}))::text AS lock
       `;
@@ -266,7 +292,7 @@ export class AppointmentsService {
         include: {
           slot: true,
           doctor: { select: { name: true } },
-          hospital: { select: { name: true, address: true, city: true } },
+          hospital: { select: { name: true, address: true, city: true, isSample: true } },
         },
       });
       if (appointment.slot) {
@@ -277,6 +303,8 @@ export class AppointmentsService {
       }
       return this.publicAppointment(updated);
     });
+    await this.notifications.appointmentChanged(appointmentId, "cancelled_by_traveler");
+    return cancelled;
   }
 
   async reschedule(patientId: string, appointmentId: string, input: unknown) {
@@ -292,7 +320,7 @@ export class AppointmentsService {
     const newSlotId = this.uuid(body.slotId, "slotId");
     const date = this.date(body.date);
 
-    const appointment = await this.prisma.$transaction(
+    const appointment = await this.serializable(
       async (tx) => {
         await tx.$queryRaw`
           SELECT pg_advisory_xact_lock(hashtext(${patientId}))::text AS lock
@@ -319,11 +347,13 @@ export class AppointmentsService {
 
         const newSlot = await tx.appointmentSlot.findUnique({
           where: { id: newSlotId },
+          include: { doctor: { include: { hospital: { select: { verificationStatus: true } } } } },
         });
         if (
           !newSlot ||
           newSlot.doctorId !== existing.doctorId ||
           newSlot.startsAt <= new Date() ||
+          !this.isBookable(newSlot.doctor) ||
           this.dateAtHospitalTime(newSlot.startsAt) !== date
         ) {
           throw apiError(
@@ -394,14 +424,14 @@ export class AppointmentsService {
           include: {
             slot: true,
             doctor: { select: { name: true } },
-            hospital: { select: { name: true, address: true, city: true } },
+            hospital: { select: { name: true, address: true, city: true, isSample: true } },
           },
         });
         return updated;
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
 
+    await this.notifications.appointmentChanged(appointmentId, "rescheduled");
     return this.publicAppointment(appointment);
   }
 
@@ -416,6 +446,10 @@ export class AppointmentsService {
       appointment.slot !== null &&
       appointment.slot.startsAt > new Date()
     );
+  }
+
+  private isBookable(doctor: { status: string; isListed: boolean; hospital: { verificationStatus: string } }): boolean {
+    return doctor.status === "VERIFIED" && doctor.isListed && doctor.hospital.verificationStatus === "VERIFIED";
   }
 
   private publicAppointment(appointment: {
@@ -433,7 +467,7 @@ export class AppointmentsService {
       timezone: string;
     } | null;
     doctor: { name: string };
-    hospital: { name: string; address: string; city: string };
+    hospital: { name: string; address: string; city: string; isSample: boolean };
   }) {
     if (!appointment.slot) {
       throw apiError(
@@ -455,18 +489,31 @@ export class AppointmentsService {
       endTime: this.timeAtHospitalTime(appointment.slot.endsAt),
       timezone: appointment.slot.timezone,
       status: appointment.status.toLowerCase(),
-      source: "synthetic-demo" as const,
-      confirmationStatus:
-        appointment.status === "CONFIRMED"
-          ? ("confirmed_by_hospital_staff" as const)
-          : ("not_confirmed" as const),
-      message:
-        appointment.status === "CONFIRMED"
-          ? "Confirmed by hospital staff in the pilot workspace. This is a synthetic record, not an externally verified booking."
-          : "Synthetic demo request only; no provider availability or appointment was confirmed.",
+      source: appointment.hospital.isSample ? ("synthetic-demo" as const) : ("hospital" as const),
+      ...this.confirmation(appointment.status, appointment.hospital.isSample),
       createdAt: appointment.createdAt.toISOString(),
       updatedAt: appointment.updatedAt.toISOString(),
     };
+  }
+
+  /** Only a real hospital's own staff can make a booking "confirmed"; samples say what they are. */
+  private confirmation(status: string, isSample: boolean) {
+    if (status !== "CONFIRMED") {
+      return {
+        confirmationStatus: "not_confirmed" as const,
+        message: isSample
+          ? "Sample request only. No real appointment was made."
+          : status === "REQUESTED"
+            ? "Your request was sent to the hospital. It is not confirmed until the hospital accepts it."
+            : "This appointment is not active.",
+      };
+    }
+    return isSample
+      ? {
+          confirmationStatus: "confirmed_by_hospital_staff" as const,
+          message: "Confirmed by a sample hospital. This is not a real appointment.",
+        }
+      : { confirmationStatus: "confirmed" as const, message: "The hospital confirmed your appointment." };
   }
 
   private asObject(input: unknown): Record<string, unknown> {

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, SafeAreaView, ScrollView, Text, View } from "react-native";
+import { Pressable, SafeAreaView, ScrollView, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { dateLabel } from "@/screens/doctor-profile/doctor-profile.logic";
 import type { BookingRecord } from "@/screens/booking-success/booking-success.service";
 import { appointmentDetailErrorMessage, cancelAppointmentRequest, getAppointmentDetail } from "@/screens/appointment-detail/appointment-detail.service";
 import { appointmentStatusLabel } from "@/screens/appointment-detail/appointment-detail.logic";
 import { canCancel, cancellationResultMessage } from "./cancellation-flow.logic";
+import { confirmAction } from "@/utils/confirm";
 import { styles } from "./cancellation-flow.styles";
 
 function param(value: string | string[] | undefined): string { return (Array.isArray(value) ? value[0] : value)?.trim() ?? ""; }
@@ -51,13 +52,11 @@ export function CancellationFlowScreen() {
     } finally { submittingRef.current = false; setSubmitting(false); }
   };
 
-  const requestConfirmation = () => Alert.alert(
-    "Confirm cancellation",
-    "Cancel this appointment? The service will return the resulting status. No refund or other cancellation terms were supplied.",
-    [
-      { text: "Keep appointment", style: "cancel" },
-      { text: "Confirm cancellation", style: "destructive", onPress: () => { void cancel(); } }
-    ]
+  const requestConfirmation = () => confirmAction(
+    "Cancel this appointment?",
+    "The hospital will be told, and the time will be freed.",
+    "Cancel appointment",
+    () => { void cancel(); }
   );
 
   return <SafeAreaView style={styles.safeArea}><ScrollView contentContainerStyle={styles.content}>
@@ -72,7 +71,7 @@ export function CancellationFlowScreen() {
         <Text style={styles.label}>Facility</Text><Text style={styles.value}>{record.hospital.name} · {record.hospital.city}</Text>
         <Text style={styles.label}>Appointment time</Text><Text style={styles.value}>{dateLabel(record.date)} · {record.startTime}–{record.endTime} · {record.timezone}</Text>
       </View>
-      {record.source === "synthetic-demo" ? <Text style={styles.notice}>DEMO REQUEST · This is not a provider-confirmed appointment.</Text> : null}
+      {record.source === "synthetic-demo" ? <Text style={styles.notice}>Sample hospital · this is not a real appointment.</Text> : null}
       <Text style={styles.policy}>Cancellation eligibility: the server allows cancellation of a pending request, or of a confirmed appointment before it starts. It provides no fee or refund policy.</Text>
       <Text style={styles.note}>The cancellation endpoint does not accept a reason. No reason will be collected or sent. Refund eligibility is not supplied.</Text>
       {!canCancel(record) && !result ? <Text accessibilityRole="alert" style={styles.notice}>This appointment is not currently eligible for cancellation according to its server status.</Text> : null}

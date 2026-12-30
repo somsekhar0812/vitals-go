@@ -41,11 +41,6 @@ export function SearchResultsScreen() {
           <Text accessibilityRole="header" style={styles.title}>Search results</Text>
         </View>
         <Text style={styles.query}>For “{query}”</Text>
-        {results ? (
-          <Text style={styles.mode}>
-            {results.mode === "production" ? "VitalsGo API listings" : results.mode === "demo" ? "DEMO DATA · Not live provider availability" : "DEMO DATA · Source mode could not be confirmed"}
-          </Text>
-        ) : null}
         {results ? <Text style={styles.freshness}>{formatFreshness(results.fetchedAt)}</Text> : null}
 
         <View style={styles.controls}>
@@ -87,7 +82,7 @@ export function SearchResultsScreen() {
                 <Text style={styles.name}>{hospital.name}</Text>
                 <Text style={styles.metadata}>{hospital.address} · {hospital.city}</Text>
                 {hospital.specialties.length ? <Text style={styles.metadata}>Specialties: {hospital.specialties.join(", ")}</Text> : null}
-                <Text style={styles.tag}>{results?.mode === "production" ? "VitalsGo API listing" : "DEMO LISTING"}</Text>
+                {hospital.isDemo ? <Text style={styles.tag}>Sample · not real</Text> : null}
                 <Text style={styles.specialtyText}>View facility details</Text>
               </Pressable>
             ))}
@@ -102,13 +97,13 @@ export function SearchResultsScreen() {
                 <Text style={styles.name}>{doctor.name}</Text>
                 <Text style={styles.metadata}>{doctor.specialty?.name ?? "Specialty not listed"}</Text>
                 <Text style={styles.metadata}>{doctor.hospital.name} · {doctor.hospital.city}</Text>
-                <Text style={styles.tag}>{results?.mode === "production" ? "VitalsGo API listing" : "DEMO LISTING"}</Text>
+                {doctor.isDemo ? <Text style={styles.tag}>Sample · not real</Text> : null}
                 <Text style={styles.specialtyText}>View doctor profile</Text>
               </Pressable>
             ))}
           </>
         ) : null}
-        <Text style={styles.info}>Distance and current appointment availability are not provided by this search API.</Text>
+        <Text style={styles.info}>Open a doctor to see free appointment times.</Text>
       </ScrollView>
     </SafeAreaView>
   );

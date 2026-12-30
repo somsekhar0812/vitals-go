@@ -50,12 +50,12 @@ export function AppointmentDetailScreen() {
 
   return <SafeAreaView style={styles.safeArea}><ScrollView contentContainerStyle={styles.content}>
     <Text accessibilityRole="header" style={styles.title}>Appointment details</Text>
-    <Text style={styles.intro}>Status and actions reflect the appointment and facility data returned by the service.</Text>
+    <Text style={styles.intro}>Your appointment and what you can do next.</Text>
     {loading ? <Text accessibilityLiveRegion="polite" style={styles.note}>Loading appointment details…</Text> : null}
     {error ? <><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" accessibilityState={{ disabled: loading }} disabled={loading} onPress={refresh} style={styles.action}><Text style={styles.actionText}>Retry</Text></Pressable></> : null}
     {record ? <>
       <Text accessibilityLiveRegion="polite" style={[styles.status, record.source === "synthetic-demo" && styles.demo]}>{appointmentStatusLabel(record)}</Text>
-      <Text style={styles.note}>{record.status.toLowerCase() === "cancelled" ? "This appointment record is cancelled." : record.status.toLowerCase() === "expired" ? "This appointment record has expired." : record.source === "synthetic-demo" ? "DEMO REQUEST · This request is not a confirmed appointment." : confirmed ? "Appointment confirmed by the booking service." : "The appointment is not confirmed."}</Text>
+      <Text style={styles.note}>{record.status.toLowerCase() === "cancelled" ? "This appointment record is cancelled." : record.status.toLowerCase() === "expired" ? "This appointment record has expired." : record.source === "synthetic-demo" ? "Sample hospital · this is not a real appointment." : confirmed ? "Appointment confirmed by the booking service." : "The appointment is not confirmed."}</Text>
       <View style={styles.card}>
         <Text style={styles.label}>Reference</Text><Text style={styles.value}>{record.reference}</Text>
         <Text style={styles.label}>Facility</Text><Text style={styles.value}>{record.hospital.name}</Text><Text style={styles.value}>{record.hospital.address}, {record.hospital.city}</Text>
@@ -68,13 +68,12 @@ export function AppointmentDetailScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel={`Directions to ${record.hospital.name}`} onPress={() => void openLink(directionsUrl(record.hospital.address, record.hospital.city), "Directions could not be opened. Use the facility address above.")} style={styles.action}><Text style={styles.actionText}>Directions</Text></Pressable>
         {phone ? <Pressable accessibilityRole="button" accessibilityLabel={`Call ${record.hospital.name}`} onPress={() => void openLink(`tel:${phone}`, "The phone call could not be started.")} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>Call facility</Text></Pressable> : null}
         {email ? <Pressable accessibilityRole="button" accessibilityLabel={`Email ${record.hospital.name}`} onPress={() => void openLink(`mailto:${email}`, "The email app could not be opened.")} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>Email facility</Text></Pressable> : null}
-        <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/reschedule-flow/[appointmentId]", params: { appointmentId: record.id } })} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>Reschedule appointment</Text></Pressable>
-      </> : <Text style={styles.note}>Directions and facility contact actions are available only after the appointment is confirmed.</Text>}
+      </> : <Text style={styles.note}>Directions and facility contact actions appear when a real hospital confirms your appointment.</Text>}
       {canCancelAppointment(record) ? <>
-        <Text style={styles.note}>The service permits cancellation while this request is pending, or before a confirmed appointment starts.</Text>
+        <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/reschedule-flow/[appointmentId]", params: { appointmentId: record.id } })} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>Move to another time</Text></Pressable>
+        <Text style={styles.note}>You can move or cancel a request, or a confirmed appointment before it starts.</Text>
         <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/cancellation-flow/[appointmentId]", params: { appointmentId: record.id } })} style={[styles.action, styles.destructive]}><Text style={styles.destructiveText}>Cancel appointment</Text></Pressable>
       </> : null}
-      <Text style={styles.note}>Rescheduling is unavailable through the current appointment service.</Text>
       <Pressable accessibilityRole="button" accessibilityState={{ disabled: loading }} disabled={loading} onPress={refresh} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>Refresh status</Text></Pressable>
     </> : null}
     {actionError ? <Text accessibilityRole="alert" style={styles.error}>{actionError}</Text> : null}

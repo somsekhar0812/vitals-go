@@ -54,7 +54,6 @@ export function MapViewScreen() {
           <Text style={styles.note}>Your device location has not been requested. You can browse the facility list without sharing it.</Text>
         </View>
 
-        {results ? <Text style={styles.source}>{results.mode === "production" ? "VitalsGo API listings" : "DEMO LISTINGS · Not live provider availability"}</Text> : null}
         {loading ? <Text accessibilityLiveRegion="polite" style={styles.note}>Loading facility list…</Text> : null}
         {error ? <><Text accessibilityRole="alert" style={styles.error}>Search is unavailable. Check your connection and retry.</Text><Pressable accessibilityRole="button" onPress={retry} style={styles.retry}><Text style={styles.link}>Retry facility search</Text></Pressable></> : null}
 

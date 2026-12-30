@@ -3,7 +3,7 @@ import { Pressable, SafeAreaView, ScrollView, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import * as SecureStore from "@/utils/secure-storage";
 import { dateLabel } from "@/screens/doctor-profile/doctor-profile.logic";
-import { bookingCategory, bookingTabLabel, createDemoBookings, mergeBookings, type BookingCategory, type BookingItem } from "./my-bookings.logic";
+import { bookingCategory, bookingTabLabel, bookingStatusText, mergeBookings, type BookingCategory, type BookingItem } from "./my-bookings.logic";
 import { bookingsErrorMessage, bookingsPageSize, loadBookings } from "./my-bookings.service";
 import { styles } from "./my-bookings.styles";
 
@@ -64,8 +64,6 @@ export function MyBookingsScreen() {
 
   const categorized = useMemo(() => items.map((item) => ({ item, category: bookingCategory(item, today) })), [items, today]);
   const visible = categorized.filter((entry) => entry.category === selected).map(({ item }) => item);
-  const demoItems = useMemo(() => guest && __DEV__ ? createDemoBookings(today) : [], [guest, today]);
-  const visibleDemo = demoItems.filter((item) => bookingCategory(item, today) === selected);
   const hasMore = page < totalPages;
 
   const refresh = () => {
@@ -97,20 +95,18 @@ export function MyBookingsScreen() {
           <Text accessibilityRole="header" style={styles.title}>My bookings</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Refresh bookings" accessibilityState={{ disabled: loading }} disabled={loading} onPress={refresh} style={styles.refresh}><Text style={styles.refreshText}>{loading ? "Refreshing…" : "Refresh"}</Text></Pressable>
         </View>
-        <Text style={styles.intro}>Review appointment requests and confirmed visits returned for your account.</Text>
+        <Text style={styles.intro}>Your appointment requests and confirmed visits.</Text>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs} accessibilityLabel="Filter bookings">
           {categories.map((category) => <Pressable key={category} accessibilityRole="tab" accessibilityLabel={`${bookingTabLabel(category)} bookings`} accessibilityState={{ selected: selected === category }} onPress={() => setSelected(category)} style={[styles.tab, selected === category && styles.tabSelected]}><Text style={[styles.tabText, selected === category && styles.tabTextSelected]}>{bookingTabLabel(category)}</Text></Pressable>)}
         </ScrollView>
 
-        {demoItems.length > 0 ? <Text style={styles.demoNotice}>Sample appointments · Demo only, not real or confirmed bookings.</Text> : null}
-
         {loading ? <Text accessibilityLiveRegion="polite" style={styles.note}>Loading your bookings…</Text> : null}
         {error ? <><Text accessibilityRole="alert" style={styles.error}>{error}</Text><View style={styles.actions}><Pressable accessibilityRole="button" onPress={() => router.push("/sign-in")} style={styles.secondaryAction}><Text style={styles.link}>Sign in again</Text></Pressable><Pressable accessibilityRole="button" onPress={refresh} style={styles.secondaryAction}><Text style={styles.link}>Retry</Text></Pressable></View></> : null}
 
-        {!loading && !error && visible.length + visibleDemo.length === 0 ? <View style={styles.empty}>
+        {!loading && !error && visible.length === 0 ? <View style={styles.empty}>
           <Text accessibilityRole="header" style={styles.emptyTitle}>{items.length === 0 ? "No bookings yet" : `No ${selected} bookings`}</Text>
-          <Text style={styles.emptyText}>{items.length === 0 ? guest ? "Sign in to see your booking history, or find care to get started." : "Your appointment requests and confirmed visits will appear here when returned by the booking service." : `There are no ${selected} bookings in the records currently loaded.`}</Text>
+          <Text style={styles.emptyText}>{items.length === 0 ? guest ? "Sign in to see your booking history, or find care to get started." : "Your appointment requests and confirmed visits will appear here." : `There are no ${selected} bookings in the records currently loaded.`}</Text>
           {items.length === 0 ? <View style={styles.actions}>
             {guest ? <Pressable accessibilityRole="button" onPress={() => router.push("/sign-in")} style={styles.secondaryAction}><Text style={styles.link}>Sign in</Text></Pressable> : null}
             <Pressable accessibilityRole="button" onPress={() => router.push("/(tabs)/find-care")} style={styles.emptyAction}><Text style={styles.emptyActionText}>Find care</Text></Pressable>
@@ -123,24 +119,14 @@ export function MyBookingsScreen() {
             <Text style={styles.doctor}>{booking.doctorName}</Text>
             <Text style={styles.meta}>{booking.hospital.name} · {booking.hospital.city}</Text>
             <Text style={styles.meta}>{dateLabel(booking.date)} · {booking.startTime}–{booking.endTime} · {booking.timezone}</Text>
-            <Text style={styles.reference}>{booking.source === "synthetic-demo" ? "Demo request" : "Reference"}: {booking.reference}</Text>
-            <Text style={[styles.badge, booking.source === "synthetic-demo" && styles.badgeDemo]}>{booking.source === "synthetic-demo" ? `Demo · ${booking.status} · not confirmed` : `${booking.status} · ${booking.confirmationStatus}`}</Text>
+            <Text style={styles.reference}>Reference: {booking.reference}</Text>
+            <Text style={[styles.badge, booking.source === "synthetic-demo" && styles.badgeDemo]}>{bookingStatusText(booking)}</Text>
           </Pressable>
-        )) : null}
-
-        {!loading && !error ? visibleDemo.map((booking) => (
-          <View key={booking.id} style={styles.card}>
-            <Text style={styles.doctor}>{booking.doctorName}</Text>
-            <Text style={styles.meta}>{booking.hospital.name} · {booking.hospital.city}</Text>
-            <Text style={styles.meta}>{dateLabel(booking.date)} · {booking.startTime}–{booking.endTime} · {booking.timezone}</Text>
-            <Text style={styles.reference}>Sample reference: {booking.reference}</Text>
-            <Text style={[styles.badge, styles.badgeDemo]}>Demo sample · {booking.demoCategory} · not a real booking</Text>
-          </View>
         )) : null}
 
         {moreError ? <><Text accessibilityRole="alert" style={styles.error}>{moreError}</Text><Pressable accessibilityRole="button" onPress={() => void loadMore()} style={styles.retry}><Text style={styles.link}>Retry loading more</Text></Pressable></> : null}
         {hasMore && !loading && !error ? <Pressable accessibilityRole="button" accessibilityState={{ disabled: loadingMore }} disabled={loadingMore} onPress={() => void loadMore()} style={styles.more}><Text style={styles.moreText}>{loadingMore ? "Loading…" : "Load more bookings"}</Text></Pressable> : null}
-        {!guest ? <Text style={styles.note}>Booking statuses come from the appointment API. Demo requests are labelled and are not treated as confirmed.</Text> : null}
+        {!guest ? <Text style={styles.note}>Bookings marked “Sample” are for trying VitalsGo and are not real.</Text> : null}
       </ScrollView>
     </SafeAreaView>
   );

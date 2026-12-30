@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Patch,
   Post,
   Req,
@@ -15,6 +16,7 @@ import {
 } from "@nestjs/swagger";
 import type { Request } from "express";
 import type { AuthenticatedPrincipal } from "./auth.guard.js";
+import { AccountEmailService } from "./account-email.service.js";
 import { AuthService } from "./auth.service.js";
 import { Public } from "./public.decorator.js";
 
@@ -22,10 +24,18 @@ interface AuthenticatedRequest extends Request {
   user: AuthenticatedPrincipal;
 }
 
+/** Behind an unknown proxy every caller looks the same, so per-client limits need TRUST_PROXY_HOPS. */
+function clientIp(request: Request): string | undefined {
+  return Number(process.env.TRUST_PROXY_HOPS) > 0 ? request.ip : undefined;
+}
+
 @ApiTags("Authentication and profile")
 @Controller()
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly accountEmail: AccountEmailService,
+  ) {}
 
   @Public()
   @Post("auth/register")
@@ -44,8 +54,8 @@ export class AuthController {
       },
     },
   })
-  register(@Body() body: unknown) {
-    return this.auth.register(body);
+  register(@Body() body: unknown, @Req() request: Request) {
+    return this.auth.register(body, clientIp(request));
   }
 
   @Public()
@@ -65,8 +75,64 @@ export class AuthController {
     },
   })
   @ApiResponse({ status: 429, description: "Too many failed sign-ins for this email" })
-  login(@Body() body: unknown) {
-    return this.auth.login(body);
+  login(@Body() body: unknown, @Req() request: Request) {
+    return this.auth.login(body, clientIp(request));
+  }
+
+  @Public()
+  @Post("auth/password/forgot")
+  @HttpCode(202)
+  @ApiOperation({ summary: "Email a password reset link; the answer never reveals whether the account exists" })
+  @ApiBody({ schema: { type: "object", required: ["email"], properties: { email: { type: "string", format: "email" } } } })
+  forgotPassword(@Body() body: unknown) {
+    return this.accountEmail.forgotPassword(body);
+  }
+
+  @Public()
+  @Post("auth/password/reset")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Set a new password with an emailed link and sign out every device" })
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["token", "password"],
+      properties: { token: { type: "string" }, password: { type: "string", minLength: 12, maxLength: 128 } },
+    },
+  })
+  resetPassword(@Body() body: unknown) {
+    return this.accountEmail.resetPassword(body);
+  }
+
+  @ApiBearerAuth()
+  @Post("auth/password/change")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Change the password and sign out other devices" })
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["currentPassword", "newPassword"],
+      properties: { currentPassword: { type: "string" }, newPassword: { type: "string", minLength: 12, maxLength: 128 } },
+    },
+  })
+  changePassword(@Req() request: AuthenticatedRequest, @Body() body: unknown) {
+    return this.accountEmail.changePassword(request.user.id, request.user.sessionId, body);
+  }
+
+  @ApiBearerAuth()
+  @Post("auth/email/verification")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Send the signed-in user a new email verification link" })
+  requestVerification(@Req() request: AuthenticatedRequest) {
+    return this.accountEmail.requestVerification(request.user.id);
+  }
+
+  @Public()
+  @Post("auth/email/verify")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Confirm an email address with an emailed link" })
+  @ApiBody({ schema: { type: "object", required: ["token"], properties: { token: { type: "string" } } } })
+  verifyEmail(@Body() body: unknown) {
+    return this.accountEmail.verify(body);
   }
 
   @Get("me")

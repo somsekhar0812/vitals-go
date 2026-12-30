@@ -11,9 +11,7 @@ export function validateSupportDraft(draft: SupportDraft): string | null {
 export const helpFaq = [
   { question: "Where can I find appointment updates?", answer: "Open My Journey to review booking records returned for your account." },
   { question: "Can VitalsGo provide emergency assistance?", answer: "No. VitalsGo cannot dispatch emergency services. Contact local emergency services directly if you need urgent help." },
-  { question: "Can I review or revoke record sharing here?", answer: "Traveler consent history and revocation are not available until the consent service is implemented." }
+  { question: "Can I review or revoke record sharing here?", answer: "Yes. Open “What you are sharing” below to see who can open your documents and to stop sharing." }
 ] as const;
 
-export const consentHistoryUnavailable = "Traveler consent history is unavailable because the backend does not expose consent list or access-history routes. No events are shown.";
-export const deletionUnavailable = "Account deletion requests are not implemented by the server. No deletion request has been submitted, and your account has not been deleted.";
-export const securityScope = "Sign out revokes this current session through the server. Other-session management and password changes are not available in this app.";
+export const securityScope = "Sign out revokes this current session through the server. To change your password, sign out and choose “Forgot password?”. That also signs out your other devices.";

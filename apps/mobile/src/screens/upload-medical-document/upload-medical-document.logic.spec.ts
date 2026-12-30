@@ -1,17 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { PublicAppConfig } from "@vitalsgo/contracts";
-import { uploadRulesLabel, uploadUnavailableReason } from "./upload-medical-document.logic";
+import { fileProblem } from "./upload-medical-document.logic";
 
-const config = (enabled: boolean): PublicAppConfig => ({ serviceMode: "demo", apiVersion: 1, features: { authentication: true, providerDiscovery: true, appointmentBooking: true, accommodationBooking: true, medicalDocumentStorage: enabled } });
-
-describe("upload availability copy", () => {
-  it("does not invent file rules while secure storage is disabled", () => {
-    expect(uploadUnavailableReason(config(false))).toMatch(/disabled/);
-    expect(uploadRulesLabel(config(false))).toMatch(/not published/);
+describe("choosing a medical file", () => {
+  it("accepts supported files, using the name when the type is unknown", () => {
+    expect(fileProblem({ name: "report", mimeType: "application/pdf", size: 10 })).toBeNull();
+    expect(fileProblem({ name: "Scan.JPG" })).toBeNull();
   });
 
-  it("still requires upload limits and authorization when enabled", () => {
-    expect(uploadUnavailableReason(config(true))).toMatch(/authorization flow/);
-    expect(uploadRulesLabel(config(true))).toMatch(/not supplied/);
+  it("explains unsupported and oversized files", () => {
+    expect(fileProblem({ name: "report.pdf", mimeType: "text/html" })).toMatch(/PDF, JPG or PNG/);
+    expect(fileProblem({ name: "notes.docx" })).toMatch(/PDF, JPG or PNG/);
+    expect(fileProblem({ name: "big.pdf", size: 10 * 1024 * 1024 + 1 })).toMatch(/10 MB/);
   });
 });

@@ -96,7 +96,7 @@ export function HospitalClinicDetailsScreen() {
             <Text accessibilityRole="header" style={styles.section}>Accessibility</Text>
             <Text style={styles.note}>Accessibility details are not separately provided by the facility API.</Text>
             {actionError ? <Text accessibilityRole="alert" style={styles.error}>{actionError}</Text> : null}
-            <Text style={styles.source}>{hospital.isDemo ? "DEMO FACILITY LISTING" : "Facility profile · VitalsGo API"}</Text>
+            <Text style={styles.source}>{hospital.isDemo ? "Sample hospital · not a real place" : "Checked by VitalsGo"}</Text>
           </>
         ) : null}
       </ScrollView>

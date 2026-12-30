@@ -1,8 +1,9 @@
 import "dotenv/config";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppointmentsService } from "./appointments.service.js";
 import { DoctorsService } from "../doctors/doctors.service.js";
 import { PrismaService } from "../database/prisma.service.js";
+import type { NotificationsService } from "../notifications/notifications.service.js";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 if (process.env.RUN_INTEGRATION_TESTS === "true") {
@@ -12,7 +13,8 @@ if (process.env.RUN_INTEGRATION_TESTS === "true") {
 const integration = process.env.RUN_INTEGRATION_TESTS === "true" && Boolean(testDatabaseUrl);
 const prisma = new PrismaService();
 const doctors = new DoctorsService(prisma);
-const service = new AppointmentsService(prisma);
+const appointmentChanged = vi.fn();
+const service = new AppointmentsService(prisma, { appointmentChanged } as unknown as NotificationsService);
 const doctorIds = [
   "20000000-0000-4000-8000-000000000001",
   "20000000-0000-4000-8000-000000000002",
@@ -190,7 +192,7 @@ describe.skipIf(!integration)("AppointmentsService PostgreSQL workflow", () => {
     expect(moved.confirmationStatus).toBe("not_confirmed");
   });
 
-  it("rejects changes to completed appointments and confirmed ones that have started", async () => {
+  it("rejects past slots, and changes to completed or already started appointments", async () => {
     const created = await confirmed();
     const next = await request();
     const conflict = { response: { code: "INVALID_STATUS_TRANSITION" } };
@@ -200,6 +202,12 @@ describe.skipIf(!integration)("AppointmentsService PostgreSQL workflow", () => {
       data: { doctorId: doctorIds[0], startsAt, endsAt: new Date(startsAt.getTime() + 1_800_000), timezone: "Asia/Kolkata", status: "BOOKED" },
     });
     try {
+      await prisma.appointmentSlot.update({ where: { id: past.id }, data: { status: "AVAILABLE" } });
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(startsAt);
+      await expect(service.create(otherTravelerId, { doctorId: doctorIds[0], slotId: past.id, date: today }))
+        .rejects.toMatchObject({ response: { code: "SLOT_UNAVAILABLE" } });
+      const shown = await doctors.getSlots(doctorIds[0], today, 1, 100);
+      expect(shown.items.find((slot) => slot.id === past.id)?.available).toBe(false);
       await prisma.appointment.update({ where: { id: created.id }, data: { slotId: past.id } });
       await expect(service.cancel(travelerId, created.id)).rejects.toMatchObject(conflict);
       await expect(service.reschedule(travelerId, created.id, { slotId: next.slotId, date })).rejects.toMatchObject(conflict);
@@ -209,5 +217,22 @@ describe.skipIf(!integration)("AppointmentsService PostgreSQL workflow", () => {
     }
     await prisma.appointment.update({ where: { id: created.id }, data: { status: "COMPLETED" } });
     await expect(service.cancel(travelerId, created.id)).rejects.toMatchObject(conflict);
+  });
+
+  it("lets several people book different times at the same moment", async () => {
+    const slots = (await doctors.getSlots(doctorIds[0], date, 1, 20)).items.filter((slot) => slot.available).slice(0, 5);
+    const people = await Promise.all(
+      slots.map((_, index) => prisma.user.create({ data: { email: `crowd-${index}-${Date.now()}@example.test` }, select: { id: true } })),
+    );
+    try {
+      const results = await Promise.allSettled(slots.map((slot, i) => service.create(people[i].id, { doctorId: doctorIds[0], slotId: slot.id, date })));
+      expect(slots.length).toBeGreaterThan(2);
+      expect(results.map((result) => result.status)).toEqual(slots.map(() => "fulfilled"));
+    } finally {
+      const ids = people.map((person) => person.id);
+      await prisma.appointment.deleteMany({ where: { travelerId: { in: ids } } });
+      await prisma.appointmentSlot.updateMany({ where: { id: { in: slots.map((slot) => slot.id) } }, data: { status: "AVAILABLE" } });
+      await prisma.user.deleteMany({ where: { id: { in: ids } } });
+    }
   });
 });

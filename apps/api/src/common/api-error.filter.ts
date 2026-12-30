@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Logger,
 } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import type { Response } from "express";
 
 @Catch()
@@ -17,7 +18,10 @@ export class ApiErrorFilter implements ExceptionFilter {
     const statusCode =
       exception instanceof HttpException
         ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
+        : // Two people changed the same booking at once; the losing request can simply be retried.
+          exception instanceof Prisma.PrismaClientKnownRequestError && exception.code === "P2034"
+          ? HttpStatus.CONFLICT
+          : HttpStatus.INTERNAL_SERVER_ERROR;
 
     // Deliberate, user-safe errors raised via apiError() carry a structured
     // { code, message } body. Surface those verbatim so clients get honest,
@@ -68,6 +72,10 @@ export class ApiErrorFilter implements ExceptionFilter {
         return ["NOT_FOUND", "The requested resource was not found"];
       case HttpStatus.CONFLICT:
         return ["CONFLICT", "The request conflicts with the current state"];
+      case HttpStatus.PAYLOAD_TOO_LARGE:
+        return ["FILE_TOO_LARGE", "The file is too large"];
+      case HttpStatus.TOO_MANY_REQUESTS:
+        return ["TOO_MANY_REQUESTS", "Too many requests. Try again later"];
       case HttpStatus.SERVICE_UNAVAILABLE:
         return ["SERVICE_UNAVAILABLE", "The service is temporarily unavailable"];
       default:

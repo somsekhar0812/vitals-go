@@ -3,6 +3,7 @@ import type { ExecutionContext } from "@nestjs/common";
 import type { Reflector } from "@nestjs/core";
 import { AuthGuard } from "../src/auth/auth.guard.js";
 import { AppConfigService } from "../src/config/app-config.service.js";
+import type { StorageService } from "../src/medical-records/storage.service.js";
 import type { PrismaService } from "../src/database/prisma.service.js";
 
 describe("API foundation boundaries", () => {
@@ -54,7 +55,7 @@ describe("API foundation boundaries", () => {
   });
 
   it("exposes only public, explicit foundation capabilities", () => {
-    const config = new AppConfigService().getPublicConfig();
+    const config = new AppConfigService({ configured: false } as StorageService).getPublicConfig();
 
     expect(config).toEqual({
       serviceMode: "demo",

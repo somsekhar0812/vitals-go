@@ -44,6 +44,55 @@ CORS_ORIGINS=http://localhost:8081,http://127.0.0.1:8081,http://localhost:3000,h
 DATABASE_URL="postgresql://vitalsgo:vitalsgo@localhost:5432/vitalsgo_api?schema=public"
 ```
 
+### Medical files: Cloudflare R2
+
+1. In Cloudflare, open **R2** and create a bucket. Leave public access **off**.
+2. Create an R2 API token with **Object Read & Write**, limited to that bucket.
+3. Put the values in `apps/api/.env` (never in chat, code or Git):
+
+```
+STORAGE_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+STORAGE_BUCKET=<bucket name>
+STORAGE_ACCESS_KEY_ID=<access key id>
+STORAGE_SECRET_ACCESS_KEY=<secret access key>
+```
+
+To move later, copy the files to any S3-compatible service, keep the same file
+names, and change these settings (`STORAGE_REGION` too, if it needs one).
+
+### Email: SMTP
+
+```
+SMTP_HOST=<server>
+SMTP_PORT=587
+SMTP_USER=<user>
+SMTP_PASSWORD=<password or app password>
+MAIL_FROM=VitalsGo <no-reply@yourdomain.com>
+APP_URL=http://localhost:3000
+```
+
+`APP_URL` is used in email links, so set it to the public address when you
+deploy. Sample addresses such as `demo@vitalsgo.test` never receive email; sign
+up with a real address to try it.
+
+Restart the API after changing these. It says at startup if either is off.
+
+### Government doctor registry (ABDM HPR)
+
+**Not usable yet.** The lookup is built and tested only against a stand-in,
+because the official request and answer format is given only to registered
+integrators. Hospitals can enter doctors by hand in the meantime.
+
+1. Register VitalsGo as an integrator with the National Health Authority (ABDM
+   sandbox) and ask for access to the Healthcare Professionals Registry.
+2. Ask them for the "Search Doctor" or "Fetch Professional Details" document,
+   whether each doctor must agree to a lookup, and whether a hospital's whole
+   doctor list can be fetched.
+3. Check the three places named at the top of
+   `apps/api/src/hospital-doctors/hpr-registry.adapter.ts` against it.
+4. Set `HPR_SESSION_URL`, `HPR_LOOKUP_URL` (with `{hprId}` in it),
+   `HPR_CLIENT_ID` and `HPR_CLIENT_SECRET` in `apps/api/.env`.
+
 ## 3. Migrate and seed synthetic fixtures
 
 ```bash
@@ -107,7 +156,7 @@ the request is implemented).
 
 ## 6. Staff portal accounts (seeded)
 
-The seed creates development staff accounts (password `ProviderDemo123456`) so
+The seed creates development staff accounts (password: `SAMPLE_STAFF_PASSWORD` in `apps/api/.env`, or a random one printed once) so
 the portals can be used immediately. These are synthetic accounts only.
 
 | Portal | Email | Scope |
@@ -137,22 +186,33 @@ BOOTSTRAP_ADMIN_EMAIL=admin@example.test BOOTSTRAP_ADMIN_PASSWORD='ChangeMe12345
   pnpm --filter @vitalsgo/api db:bootstrap-admin
 ```
 
+## Add a real hospital
+
+1. **Admin portal, Organizations:** register the hospital. After checking it is
+   genuine, approve it in the verification queue.
+2. **Admin portal, Staff:** create a Manager login for the hospital.
+3. **Hospital portal, Doctors:** the manager adds doctors, then their
+   appointment times.
+4. **Admin portal, Doctors:** check each registration number with the medical
+   council, then approve. Travelers can see and book the doctor from then on.
+
 ## Quality gates
 
-```bash
-pnpm -r --if-present typecheck
-pnpm -r --if-present lint
-pnpm -r --if-present build
-pnpm test                                  # unit tests; DB integration tests skip by default
-```
-
-Run the database integration tests against the seeded dev DB:
+Create a test database once, so tests never touch your normal data:
 
 ```bash
-RUN_INTEGRATION_TESTS=true \
-TEST_DATABASE_URL="postgresql://vitalsgo:vitalsgo@localhost:5432/vitalsgo_api?schema=public" \
-  pnpm --filter @vitalsgo/api test
+docker exec vitalsgo-postgres-1 createdb -U vitalsgo vitalsgo_test
 ```
+
+Then run every check with one command. Without `TEST_DATABASE_URL` it skips the
+database tests and says so.
+
+```bash
+TEST_DATABASE_URL="postgresql://vitalsgo:vitalsgo@localhost:5432/vitalsgo_test?schema=public" pnpm check
+```
+
+GitHub runs the same checks (`.github/workflows/check.yml`) if the repository is
+ever pushed there.
 
 ## Reset the database
 
@@ -166,6 +226,6 @@ pnpm --filter @vitalsgo/api exec prisma migrate reset   # drops, re-migrates; re
   verified only in the local database. None is a real, bookable facility.
 - Appointment and accommodation requests persist but are **never
   provider-confirmed**; the API reports `confirmationStatus: not_confirmed`.
-- Medical file upload/download, consent lifecycle, notifications delivery, OTP,
-  and external integrations are not enabled. See
+- Phone codes, virus scanning and external integrations are
+  not available. Use test files only in the Medical Locker. See
   [PRODUCT-DELIVERY-ROADMAP.md](./PRODUCT-DELIVERY-ROADMAP.md).

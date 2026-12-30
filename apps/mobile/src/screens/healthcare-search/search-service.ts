@@ -14,6 +14,7 @@ export type HospitalResult = {
   address: string;
   specialties: string[];
   source: string;
+  isDemo?: boolean;
 };
 export type DoctorResult = {
   id: string;
@@ -21,6 +22,7 @@ export type DoctorResult = {
   hospital: { id: string; name: string; city: string };
   specialty: { id: string; name: string } | null;
   source: string;
+  isDemo?: boolean;
 };
 export type SearchResults = {
   hospitals: HospitalResult[];

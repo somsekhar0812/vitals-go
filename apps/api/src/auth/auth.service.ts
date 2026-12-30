@@ -4,16 +4,13 @@ import {
   Injectable,
   UnauthorizedException,
 } from "@nestjs/common";
-import {
-  createHash,
-  randomBytes,
-  scryptSync,
-  timingSafeEqual,
-} from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { StaffRole } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service.js";
-import { LoginAttemptLimiter } from "./login-attempt-limiter.js";
+import { AUTH_PER_CLIENT, LOGIN_PER_EMAIL, RateLimiter } from "../common/rate-limiter.service.js";
+import { AccountEmailService } from "./account-email.service.js";
+import { hashPassword, UNKNOWN_ACCOUNT_HASH, verifyPassword } from "./password.js";
 
 const SESSION_LIFETIME_MS = 1000 * 60 * 60 * 24 * 14;
 
@@ -21,10 +18,12 @@ const SESSION_LIFETIME_MS = 1000 * 60 * 60 * 24 * 14;
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly loginAttempts: LoginAttemptLimiter,
+    private readonly limits: RateLimiter,
+    private readonly accountEmail: AccountEmailService,
   ) {}
 
-  async register(input: unknown) {
+  /** clientIp is only passed when the deployment can identify the real client. */
+  async register(input: unknown, clientIp?: string) {
     const body = this.object(input);
     this.rejectKeys(body, [
       "email",
@@ -38,19 +37,21 @@ export class AuthService {
     const password = this.password(body.password);
     const fullName = this.fullName(body.fullName);
     const language = this.optionalLanguage(body.language);
+    if (clientIp) await this.limits.hit(AUTH_PER_CLIENT, clientIp);
     try {
       const user = await this.prisma.user.create({
         data: {
           email,
           phone,
-          passwordHash: this.hashPassword(password),
+          passwordHash: hashPassword(password),
           profile: {
             create: { fullName, language },
           },
         },
         select: { id: true },
       });
-      return this.createSession(user.id);
+      void this.accountEmail.sendVerificationQuietly(user.id);
+      return await this.createSession(user.id);
     } catch (error) {
       if (
         error &&
@@ -67,12 +68,13 @@ export class AuthService {
     }
   }
 
-  async login(input: unknown) {
+  async login(input: unknown, clientIp?: string) {
     const body = this.object(input);
     this.rejectKeys(body, ["email", "password"]);
     const email = this.email(body.email);
     const password = this.password(body.password);
-    this.loginAttempts.begin(email);
+    if (clientIp) await this.limits.hit(AUTH_PER_CLIENT, clientIp);
+    await this.limits.hit(LOGIN_PER_EMAIL, email);
     const user = await this.prisma.user.findUnique({
       where: { email },
       select: {
@@ -89,19 +91,15 @@ export class AuthService {
         },
       },
     });
-    if (
-      !user ||
-      user.status !== "ACTIVE" ||
-      !user.passwordHash ||
-      !this.verifyPassword(password, user.passwordHash)
-    ) {
+    const passwordMatches = verifyPassword(password, user?.passwordHash ?? UNKNOWN_ACCOUNT_HASH);
+    if (!user || user.status !== "ACTIVE" || !user.passwordHash || !passwordMatches) {
       throw new UnauthorizedException({
         code: "INVALID_CREDENTIALS",
         message: "Email or password is incorrect.",
       });
     }
 
-    this.loginAttempts.succeeded(email);
+    await this.limits.clear(LOGIN_PER_EMAIL, email);
     const session = await this.createSession(user.id);
     return {
       ...session,
@@ -146,6 +144,9 @@ export class AuthService {
     if (accommodationScope && role === StaffRole.CLINICIAN) {
       throw this.invalid("role");
     }
+    if (await this.prisma.user.findUnique({ where: { email }, select: { id: true } })) {
+      throw new ConflictException({ code: "ACCOUNT_ALREADY_EXISTS", message: "An account already uses that email." });
+    }
     const created = await this.prisma.$transaction(async (tx) => {
       if (hospitalScope) {
         const organization = await tx.hospital.findUnique({
@@ -164,7 +165,7 @@ export class AuthService {
       const user = await tx.user.create({
         data: {
           email,
-          passwordHash: this.hashPassword(password),
+          passwordHash: hashPassword(password),
           providerMemberships: {
             create: {
               role,
@@ -209,6 +210,7 @@ export class AuthService {
         email: true,
         phone: true,
         status: true,
+        emailVerifiedAt: true,
         profile: {
           select: {
             fullName: true,
@@ -224,7 +226,8 @@ export class AuthService {
     if (!profile) {
       throw new UnauthorizedException();
     }
-    return profile;
+    const { emailVerifiedAt, ...rest } = profile;
+    return { ...rest, emailVerified: emailVerifiedAt !== null };
   }
 
   async updateProfile(userId: string, input: unknown) {
@@ -317,26 +320,6 @@ export class AuthService {
       expiresAt: expiresAt.toISOString(),
       user: await this.getProfile(userId),
     };
-  }
-
-  private hashPassword(password: string): string {
-    const salt = randomBytes(16);
-    const hash = scryptSync(password, salt, 64);
-    return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
-  }
-
-  private verifyPassword(password: string, encoded: string): boolean {
-    const [scheme, saltHex, hashHex] = encoded.split("$");
-    if (
-      scheme !== "scrypt" ||
-      !/^[a-f0-9]{32}$/i.test(saltHex ?? "") ||
-      !/^[a-f0-9]{128}$/i.test(hashHex ?? "")
-    ) {
-      return false;
-    }
-    const expected = Buffer.from(hashHex, "hex");
-    const actual = scryptSync(password, Buffer.from(saltHex, "hex"), 64);
-    return timingSafeEqual(actual, expected);
   }
 
   private object(input: unknown): Record<string, unknown> {

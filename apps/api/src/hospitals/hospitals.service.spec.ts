@@ -15,6 +15,7 @@ describe("HospitalsService.getById", () => {
       operatingHours: { monday: "09:00–17:00" },
       facilities: ["Parking"],
       verificationStatus: "VERIFIED",
+      isSample: false,
       updatedAt,
       services: [{ specialty: { name: "Cardiology" } }]
     });

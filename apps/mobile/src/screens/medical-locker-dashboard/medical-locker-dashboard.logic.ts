@@ -1,10 +1,11 @@
-export type MedicalDocumentMetadata = { id: string; category: string; source?: string };
+export type MedicalDocumentMetadata = { id: string; title: string; category: string; source?: string };
 
 export const documentCategories = [
   { id: "prescription", label: "Prescriptions" },
   { id: "lab-report", label: "Lab reports" },
   { id: "imaging", label: "Imaging" },
   { id: "visit-summary", label: "Visit summaries" },
+  { id: "insurance", label: "Insurance" },
   { id: "other", label: "Other records" }
 ] as const;
 

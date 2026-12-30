@@ -1,9 +1,10 @@
 # VitalsGo
 
 VitalsGo helps people who travel for healthcare find a hospital, request an
-appointment, arrange a nearby stay and keep track of it all in one place.
+appointment and keep their medical documents in one place. The current pilot
+covers hospitals only; the accommodation screens are kept but hidden.
 
-**This is a demo.** The bookable hospitals, doctors, slots and stays are
+**This is a demo.** The bookable hospitals, doctors and slots are
 samples. Nothing here makes a real booking or takes a payment. Do not enter real
 patient information.
 
@@ -18,6 +19,10 @@ patient information.
 | `apps/admin-portal` | VitalsGo admin portal |
 | `apps/api` | API (NestJS, Prisma, PostgreSQL) |
 | `packages/` | Shared types, validation and API client |
+
+**Front end:** `traveler-web`, `mobile` and the portals. **Back end:** `api`, with
+its database in `api/prisma`. **Hosting:** `infrastructure/cloudflare`. Each one
+is built and put online separately: see [Put it online](docs/DEPLOY.md).
 
 ## Start it
 
@@ -37,6 +42,12 @@ pnpm db:seed
 
 Check that `DATABASE_URL` in `apps/api/.env` points to your local `vitalsgo_api`
 database before running the last three commands.
+
+**Medical files and email** stay off until you add the Cloudflare R2 and SMTP
+settings. See the [runbook](docs/RUNBOOK.md#2-configure-the-api-environment).
+
+**After pulling new code**, run `pnpm install`, `pnpm db:generate` and
+`pnpm db:migrate:deploy` again.
 
 **Every time:** start Docker, then run each command in its own terminal.
 
@@ -66,20 +77,19 @@ Sample logins are in the [demo script](docs/DEMO-SCRIPT.md).
 ## Check your changes
 
 ```bash
-pnpm typecheck
-pnpm lint
-pnpm test
-pnpm --filter @vitalsgo/mobile test
+pnpm check
 ```
 
-Database tests are skipped by default. See the [runbook](docs/RUNBOOK.md).
+See the [runbook](docs/RUNBOOK.md) to include the database tests.
 
 ## Documents
 
 - [Product summary](docs/PRODUCT-SUMMARY.md)
 - [Demo script](docs/DEMO-SCRIPT.md)
+- [Put it online](docs/DEPLOY.md)
 - [What works on each screen](apps/traveler-web/docs/SCREENS.md)
 - [Runbook](docs/RUNBOOK.md)
+- [Security](docs/security.md)
 - [Roadmap](docs/PRODUCT-DELIVERY-ROADMAP.md)
 - [API contracts](docs/API-CONTRACTS.md)
 - [Project rules](AGENTS.md)

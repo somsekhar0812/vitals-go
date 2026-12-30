@@ -15,6 +15,7 @@ export class DoctorsService {
       doctors: {
         some: {
           status: "VERIFIED",
+          isListed: true,
           hospital: {
             country: { equals: "India", mode: "insensitive" },
             verificationStatus: "VERIFIED",
@@ -58,19 +59,14 @@ export class DoctorsService {
     const query = filters.q?.trim();
     const where: Prisma.DoctorWhereInput = {
       status: "VERIFIED",
+      isListed: true,
       hospital: {
         country: { equals: "India", mode: "insensitive" },
         verificationStatus: "VERIFIED",
+        ...(filters.city ? { city: { equals: filters.city.trim(), mode: "insensitive" } } : {}),
       },
       ...(filters.specialtyId ? { specialtyId: filters.specialtyId } : {}),
       ...(filters.hospitalId ? { hospitalId: filters.hospitalId } : {}),
-      ...(filters.city
-        ? {
-            hospital: {
-              city: { equals: filters.city.trim(), mode: "insensitive" },
-            },
-          }
-        : {}),
       ...(query
         ? {
             OR: [
@@ -94,7 +90,7 @@ export class DoctorsService {
       this.prisma.doctor.findMany({
         where,
         include: {
-          hospital: { select: { id: true, name: true, city: true } },
+          hospital: { select: { id: true, name: true, city: true, isSample: true } },
           specialty: { select: { id: true, name: true } },
         },
         orderBy: { name: "asc" },
@@ -118,13 +114,14 @@ export class DoctorsService {
       where: {
         id: doctorId,
         status: "VERIFIED",
+        isListed: true,
         hospital: {
           country: { equals: "India", mode: "insensitive" },
           verificationStatus: "VERIFIED",
         },
       },
       include: {
-        hospital: { select: { id: true, name: true, city: true } },
+        hospital: { select: { id: true, name: true, city: true, isSample: true } },
         specialty: { select: { id: true, name: true } },
       },
     });
@@ -143,7 +140,7 @@ export class DoctorsService {
 
   async getSlots(doctorId: string, date: string, page = 1, limit = 20) {
     this.validateDate(date);
-    await this.requireDoctor(doctorId);
+    const isSample = await this.requireDoctor(doctorId);
     const startsAt = new Date(`${date}T00:00:00+05:30`);
     const endsAt = new Date(startsAt.getTime() + 24 * 60 * 60 * 1000);
     const where = {
@@ -173,7 +170,7 @@ export class DoctorsService {
         date,
         startTime: formatter.format(slot.startsAt),
         endTime: formatter.format(slot.endsAt),
-        available: slot.status === "AVAILABLE",
+        available: slot.status === "AVAILABLE" && slot.startsAt > new Date(),
         timezone: slot.timezone,
         source: "postgresql" as const,
       })),
@@ -184,26 +181,30 @@ export class DoctorsService {
       totalPages: Math.ceil(total / limit),
       source: "postgresql" as const,
       freshness: new Date().toISOString(),
-      note: "Availability is not provider-confirmed.",
-      isDemo: false,
+      note: isSample
+        ? "Sample times only."
+        : "Times are set by the hospital. A request is confirmed only when the hospital accepts it.",
+      isDemo: isSample,
     };
   }
 
-  private async requireDoctor(doctorId: string): Promise<void> {
+  private async requireDoctor(doctorId: string): Promise<boolean> {
     const exists = await this.prisma.doctor.findFirst({
       where: {
         id: doctorId,
         status: "VERIFIED",
+        isListed: true,
         hospital: {
           country: { equals: "India", mode: "insensitive" },
           verificationStatus: "VERIFIED",
         },
       },
-      select: { id: true },
+      select: { hospital: { select: { isSample: true } } },
     });
     if (!exists) {
       throw apiError(HttpStatus.NOT_FOUND, "DOCTOR_NOT_FOUND", "Doctor not found.");
     }
+    return exists.hospital.isSample;
   }
 
   private validateDate(date: string) {
@@ -234,7 +235,7 @@ export class DoctorsService {
     specialtyId: string | null;
     qualifications: string | null;
     status: string;
-    hospital: { id: string; name: string; city: string };
+    hospital: { id: string; name: string; city: string; isSample: boolean };
     specialty: { id: string; name: string } | null;
   }) {
     return {
@@ -247,7 +248,7 @@ export class DoctorsService {
       qualifications: doctor.qualifications,
       status: doctor.status,
       source: "postgresql" as const,
-      isDemo: false,
+      isDemo: doctor.hospital.isSample,
     };
   }
 }

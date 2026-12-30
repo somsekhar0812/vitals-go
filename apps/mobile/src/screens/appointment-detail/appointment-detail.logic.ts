@@ -13,6 +13,8 @@ export function canShowConfirmedActions(record: BookingRecord): boolean {
 export function appointmentStatusLabel(record: BookingRecord): string {
   if (canShowConfirmedActions(record)) return "Confirmed";
   switch (record.status.toLowerCase()) {
+    case "confirmed": return record.source === "synthetic-demo" ? "Confirmed (sample hospital)" : "Status: confirmed";
+    case "completed": return "Completed";
     case "cancelled": return "Cancelled";
     case "expired": return "Expired";
     case "rejected": return "Not confirmed";

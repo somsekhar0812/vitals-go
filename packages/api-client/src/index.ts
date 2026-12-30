@@ -45,7 +45,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
     for (const [key, value] of Object.entries(extraHeaders ?? {})) {
       if (value) headers.set(key, value);
     }
-    if (init.body !== undefined) headers.set("content-type", "application/json");
+    if (typeof init.body === "string") headers.set("content-type", "application/json");
     const token = options.getAccessToken?.();
     if (token) headers.set("authorization", `Bearer ${token}`);
 
@@ -85,14 +85,18 @@ export function createApiClient(options: ApiClientOptions = {}) {
       register: <T>(body: unknown) => post<T>("/auth/register", body),
       login: <T>(body: unknown) => post<T>("/auth/login", body),
       logout: <T>() => post<T>("/auth/logout"),
-      requestOtp: <T>(body: unknown) => post<T>("/auth/otp/request", body),
-      verifyOtp: <T>(body: unknown) => post<T>("/auth/otp/verify", body),
+      forgotPassword: <T>(body: { email: string }) => post<T>("/auth/password/forgot", body),
+      resetPassword: <T>(body: { token: string; password: string }) => post<T>("/auth/password/reset", body),
+      changePassword: <T>(body: { currentPassword: string; newPassword: string }) =>
+        post<T>("/auth/password/change", body),
+      requestEmailVerification: <T>() => post<T>("/auth/email/verification"),
+      verifyEmail: <T>(body: { token: string }) => post<T>("/auth/email/verify", body),
     },
     me: {
       get: () => get<Profile>("/me"),
       update: (body: ProfilePatch) => patch<Profile>("/me", body),
       updatePreferences: <T>(body: unknown) => patch<T>("/me/preferences", body),
-      requestDeletion: <T>() => post<T>("/me/deletion-request"),
+      delete: <T>(body: { password: string }) => post<T>("/me/delete", body),
     },
     hospitals: {
       list: <T>(query: PageQuery & { city?: string; specialtyId?: string; q?: string }) =>
@@ -130,8 +134,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
     medicalDocuments: {
       list: <T>(query: PageQuery = {}) => get<Page<T>>("/medical-documents", query),
-      requestUploadUrl: <T>(body: unknown) => post<T>("/medical-documents/upload-url", body),
-      register: <T>(body: unknown) => post<T>("/medical-documents", body),
+      upload: <T>(form: FormData) => request<T>("/medical-documents", { method: "POST", body: form }),
       get: <T>(documentId: string) => get<T>(`/medical-documents/${id(documentId)}`),
       requestDownloadUrl: <T>(documentId: string) =>
         post<T>(`/medical-documents/${id(documentId)}/download-url`),
@@ -141,6 +144,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
     consents: {
       list: <T>(query: PageQuery = {}) => get<Page<T>>("/consents", query),
+      recipients: <T>() => get<T>("/consents/recipients"),
       grant: <T>(body: unknown) => post<T>("/consents", body),
       get: <T>(consentId: string) => get<T>(`/consents/${id(consentId)}`),
       revoke: <T>(consentId: string) => post<T>(`/consents/${id(consentId)}/revoke`),
@@ -161,6 +165,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
     notifications: {
       list: <T>(query: PageQuery = {}) => get<Page<T>>("/notifications", query),
+      markAllRead: <T>() => post<T>("/notifications/read"),
+      preferences: <T>() => get<T>("/notifications/preferences"),
       updatePreferences: <T>(body: unknown) => patch<T>("/notifications/preferences", body),
     },
     help: {
@@ -179,6 +185,10 @@ export function createApiClient(options: ApiClientOptions = {}) {
       verificationApplications: <T>() => get<T>("/admin/verification-applications"),
       reviewVerification: <T>(applicationId: string, body: unknown) =>
         patch<T>(`/admin/verification-applications/${id(applicationId)}`, body),
+      doctors: <T>() => get<T>("/admin/doctors"),
+      reviewDoctor: <T>(doctorId: string, status: "VERIFIED" | "REJECTED") =>
+        patch<T>(`/admin/doctors/${id(doctorId)}`, { status }),
+      createStaff: <T>(body: unknown) => post<T>("/admin/staff", body),
       supportTickets: <T>() => get<T>("/admin/support-tickets"),
       updateSupportTicket: <T>(ticketId: string, body: unknown) =>
         patch<T>(`/admin/support-tickets/${id(ticketId)}`, body),
@@ -189,6 +199,18 @@ export function createApiClient(options: ApiClientOptions = {}) {
       hospital: <T>() => get<T>("/provider/hospital"),
       updateHospital: <T>(body: unknown) => patch<T>("/provider/hospital", body),
       doctors: <T>() => get<T>("/provider/doctors"),
+      specialties: <T>() => get<T>("/provider/specialties"),
+      lookupDoctor: <T>(hprId: string) => post<T>("/provider/doctors/registry-lookup", { hprId }),
+      addDoctor: <T>(body: unknown) => post<T>("/provider/doctors", body),
+      updateDoctor: <T>(doctorId: string, body: unknown) => patch<T>(`/provider/doctors/${id(doctorId)}`, body),
+      linkDoctorRegistry: <T>(doctorId: string, hprId: string) =>
+        post<T>(`/provider/doctors/${id(doctorId)}/registry`, { hprId }),
+      slots: <T>(doctorId: string, date: string) => get<T>(`/provider/doctors/${id(doctorId)}/slots`, { date }),
+      addSlots: <T>(doctorId: string, body: unknown) => post<T>(`/provider/doctors/${id(doctorId)}/slots`, body),
+      closeSlots: <T>(doctorId: string, slotIds: string[]) =>
+        post<T>(`/provider/doctors/${id(doctorId)}/slots/close`, { slotIds }),
+      records: <T>() => get<T>("/provider/record-access"),
+      recordDownloadUrl: <T>(documentId: string) => post<T>(`/provider/records/${id(documentId)}/download-url`),
       updateAppointmentStatus: <T>(appointmentId: string, body: unknown) =>
         patch<T>(`/provider/appointments/${id(appointmentId)}/status`, body),
     },

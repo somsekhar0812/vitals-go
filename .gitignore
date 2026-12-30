@@ -10,3 +10,6 @@ coverage/
 out/
 *.tsbuildinfo
 .turbo/
+.next-static/
+.wrangler/
+.dev.vars*

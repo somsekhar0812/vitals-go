@@ -9,11 +9,12 @@ export type MedicalLockerInventory = { available: boolean; items: MedicalDocumen
 function isMetadata(value: unknown): value is MedicalDocumentMetadata {
   return value !== null && typeof value === "object" &&
     "id" in value && typeof value.id === "string" &&
+    "title" in value && typeof value.title === "string" &&
     "category" in value && typeof value.category === "string";
 }
 
 function pageItems(page: Page): MedicalDocumentMetadata[] {
-  return Array.isArray(page.items) ? page.items.filter(isMetadata).map(({ id, category, source }) => ({ id, category, ...(typeof source === "string" ? { source } : {}) })) : [];
+  return Array.isArray(page.items) ? page.items.filter(isMetadata).map(({ id, title, category, source }) => ({ id, title, category, ...(typeof source === "string" ? { source } : {}) })) : [];
 }
 
 export async function loadMedicalLockerInventory(signal: AbortSignal): Promise<MedicalLockerInventory> {

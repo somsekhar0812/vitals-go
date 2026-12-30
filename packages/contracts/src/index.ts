@@ -33,6 +33,7 @@ export interface Profile {
   email: string | null;
   phone: string | null;
   status: string;
+  emailVerified?: boolean;
   profile: {
     fullName: string;
     dateOfBirth: string | null;

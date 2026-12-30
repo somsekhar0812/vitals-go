@@ -42,7 +42,7 @@ export function DoctorProfileScreen() {
                   <Text style={[styles.specialty, styles.link]}>{doctor.specialty.name}</Text>
                 </Pressable>
               ) : <Text style={styles.specialty}>Specialty not provided</Text>}
-              <Text style={styles.demo}>DEMO PROFILE · synthetic provider record</Text>
+              {doctor.isDemo ? <Text style={styles.demo}>Sample doctor · not real</Text> : null}
               {doctor.status === "VERIFIED" && !doctor.isDemo ? <Text style={styles.verified}>VitalsGo listing · Verified</Text> : null}
             </View>
 

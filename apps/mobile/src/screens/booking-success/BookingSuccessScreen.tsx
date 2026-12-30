@@ -49,7 +49,7 @@ export function BookingSuccessScreen() {
         {error ? <><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => setRetry((count) => count + 1)} style={styles.retry}><Text style={styles.link}>Refresh status</Text></Pressable></> : null}
         {record ? <>
           <Text accessibilityLiveRegion="polite" style={[styles.status, !confirmed && styles.pending]}>{bookingStatusMessage(record)}</Text>
-          <Text style={styles.note}>{record.source === "synthetic-demo" ? "DEMO REQUEST · not a confirmed booking" : `Status source · ${record.source}`}</Text>
+          <Text style={styles.note}>{record.source === "synthetic-demo" ? "Sample hospital · no real visit is booked" : "Sent to the hospital"}</Text>
           <View style={styles.card}>
             <Text style={styles.label}>{confirmed ? "Reference number" : "Request reference"}</Text>
             <Text style={styles.value}>{record.reference}</Text>

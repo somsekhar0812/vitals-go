@@ -1,0 +1,12 @@
+.git
+**/node_modules
+**/dist
+**/.next
+**/.next-static
+**/.env
+**/.env.*
+**/.wrangler
+apps/mobile
+apps/*-portal
+apps/traveler-web
+docs

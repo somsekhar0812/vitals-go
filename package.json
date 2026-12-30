@@ -12,9 +12,31 @@
     "db:migrate:dev": "pnpm --filter @vitalsgo/api db:migrate:dev",
     "db:migrate:deploy": "pnpm --filter @vitalsgo/api db:migrate:deploy",
     "db:seed": "pnpm --filter @vitalsgo/api db:seed",
-    "db:bootstrap-admin": "pnpm --filter @vitalsgo/api db:bootstrap-admin"
+    "db:bootstrap-admin": "pnpm --filter @vitalsgo/api db:bootstrap-admin",
+    "check": "node scripts/check.mjs",
+    "cloud:login": "pnpm --filter @vitalsgo/cloudflare exec wrangler login",
+    "cloud:check": "node scripts/cloud.mjs check",
+    "cloud:database": "node scripts/cloud.mjs database",
+    "cloud:api": "node scripts/cloud.mjs api",
+    "cloud:web": "node scripts/cloud.mjs web",
+    "cloud:hospital": "node scripts/cloud.mjs hospital",
+    "cloud:admin": "node scripts/cloud.mjs admin",
+    "cloud:first-admin": "node scripts/cloud.mjs first-admin"
   },
   "devDependencies": {
     "typescript": "^5.7.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "@nestjs/platform-express>multer": "^2.5.0",
+      "@nestjs/platform-express>body-parser": "^1.20.9",
+      "body-parser@1>qs": "^6.16.1",
+      "express@4>qs": "^6.16.1",
+      "express@4>body-parser": "^1.20.9",
+      "@nestjs/swagger>lodash": "^4.18.0",
+      "@nestjs/swagger>js-yaml": "^4.3.2",
+      "next>postcss": "^8.5.23",
+      "sharp>semver": "^7.8.6"
+    }
   }
 }

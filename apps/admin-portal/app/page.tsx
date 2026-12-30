@@ -3,7 +3,18 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { ApiClientError, createApiClient } from "@vitalsgo/api-client";
 
-type Section = "Overview" | "Support" | "Organizations";
+type Section = "Overview" | "Doctors" | "Organizations" | "Staff" | "Support";
+type PendingDoctor = {
+  id: string;
+  name: string;
+  qualifications: string | null;
+  registrationNumber: string | null;
+  medicalCouncil: string | null;
+  hprId: string | null;
+  source: "government_registry" | "hospital";
+  specialty: { name: string } | null;
+  hospital: { name: string; city: string };
+};
 type Organization = {
   id: string;
   name: string;
@@ -56,6 +67,8 @@ export default function AdminPortal() {
   const [organizations, setOrganizations] = useState<{ hospitals: Organization[]; accommodations: Organization[] }>({ hospitals: [], accommodations: [] });
   const [verifications, setVerifications] = useState<Verification[]>([]);
   const [organizationType, setOrganizationType] = useState<"hospital" | "accommodation">("hospital");
+  const [doctors, setDoctors] = useState<PendingDoctor[]>([]);
+  const [message, setMessage] = useState("");
   const [authError, setAuthError] = useState("");
   const [dataError, setDataError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -64,20 +77,25 @@ export default function AdminPortal() {
     setLoading(true);
     setDataError("");
     try {
-      const [summary, support, directory, applications] = await Promise.all([
+      const [summary, support, directory, applications, waiting] = await Promise.all([
         api.admin.dashboard<Dashboard>(),
         api.admin.supportTickets<{ items: Ticket[] }>(),
         api.admin.organizations<{ hospitals: Organization[]; accommodations: Organization[] }>(),
         api.admin.verificationApplications<{ items: Verification[] }>(),
+        api.admin.doctors<{ items: PendingDoctor[] }>(),
       ]);
       setDashboard(summary);
       setTickets(support.items);
       setOrganizations(directory);
       setVerifications(applications.items);
+      setDoctors(waiting.items);
       setSignedIn(true);
     } catch (reason) {
-      setSignedIn(false);
-      localStorage.removeItem("vitalsgo.accessToken");
+      // Only a rejected session signs the administrator out, not a network problem.
+      if (reason instanceof ApiClientError && [401, 403].includes(reason.statusCode)) {
+        setSignedIn(false);
+        localStorage.removeItem("vitalsgo.accessToken");
+      }
       setDataError(reason instanceof ApiClientError
         ? reason.message
         : "Admin data could not be loaded. Check the API connection.");
@@ -134,7 +152,7 @@ export default function AdminPortal() {
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
-    const payload = Object.fromEntries(form.entries());
+    const payload = Object.fromEntries([...form.entries()].filter(([, value]) => value !== ""));
     setDataError("");
     try {
       if (organizationType === "hospital") {
@@ -160,6 +178,40 @@ export default function AdminPortal() {
       setDataError(reason instanceof ApiClientError
         ? reason.message
         : "The verification decision could not be saved.");
+    }
+  }
+
+  async function reviewDoctor(doctor: PendingDoctor, status: "VERIFIED" | "REJECTED") {
+    setDataError("");
+    setMessage("");
+    try {
+      await api.admin.reviewDoctor(doctor.id, status);
+      await loadData();
+      setMessage(`${doctor.name} was ${status === "VERIFIED" ? "approved" : "rejected"}.`);
+    } catch (reason) {
+      setDataError(reason instanceof ApiClientError ? reason.message : "The decision could not be saved.");
+    }
+  }
+
+  async function createStaff(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    setDataError("");
+    setMessage("");
+    try {
+      await api.admin.createStaff({
+        hospitalId: form.get("hospitalId"),
+        email: String(form.get("email")).trim(),
+        password: form.get("password"),
+        role: form.get("role"),
+      });
+      formElement.reset();
+      setMessage("Staff login created. Give them the password privately. They can choose their own with “Forgot password” on the traveler website.");
+    } catch (reason) {
+      setDataError(reason instanceof ApiClientError
+        ? reason.message
+        : "The staff login could not be created.");
     }
   }
 
@@ -204,11 +256,34 @@ export default function AdminPortal() {
         <button type="button" onClick={() => void signOut()}>Sign out</button>
       </header>
       <nav aria-label="Admin portal" style={{ marginBottom: 16 }}>
-        {(["Overview", "Support", "Organizations"] as Section[]).map((item) => <button key={item} type="button" style={buttonStyle} aria-current={section === item ? "page" : undefined} onClick={() => setSection(item)}>{item}</button>)}
+        {(["Overview", "Doctors", "Organizations", "Staff", "Support"] as Section[]).map((item) => <button key={item} type="button" style={buttonStyle} aria-current={section === item ? "page" : undefined} onClick={() => { setSection(item); setMessage(""); }}>{item}{item === "Doctors" && doctors.length > 0 ? ` (${doctors.length})` : ""}</button>)}
         <button type="button" style={buttonStyle} onClick={() => void loadData()} disabled={loading}>Refresh</button>
       </nav>
       {dataError && <p role="alert">{dataError}</p>}
+      {message && <p role="status">{message}</p>}
       {loading && <p role="status">Loading live admin data…</p>}
+      {section === "Doctors" && <section style={cardStyle}>
+        <h2>Doctors waiting for approval</h2>
+        <p>Before approving, check the registration number with the medical council, and check with the hospital that the doctor works there.</p>
+        {doctors.length === 0 ? <p>No doctors are waiting.</p> : doctors.map((doctor) => <article key={doctor.id} style={{ borderTop: "1px solid #e6e9ed", padding: "14px 0" }}>
+          <strong>{doctor.name}</strong> · {doctor.specialty?.name ?? "No specialty"}
+          <p>{doctor.hospital.name}, {doctor.hospital.city}</p>
+          <p>{doctor.qualifications ?? "No qualifications"} · Reg. {doctor.registrationNumber ?? "missing"} · {doctor.medicalCouncil ?? "No council"}</p>
+          <p>{doctor.source === "government_registry" ? `Details from the government registry (${doctor.hprId})` : "Details typed in by the hospital"}</p>
+          <button type="button" style={buttonStyle} onClick={() => void reviewDoctor(doctor, "VERIFIED")}>Approve</button>
+          <button type="button" style={buttonStyle} onClick={() => void reviewDoctor(doctor, "REJECTED")}>Reject</button>
+        </article>)}
+      </section>}
+      {section === "Staff" && <section style={cardStyle}>
+        <h2>Create a hospital staff login</h2>
+        <form onSubmit={createStaff}>
+          <label style={{ display: "grid", gap: 6, maxWidth: 480, marginBottom: 14 }}>Hospital<select name="hospitalId" required defaultValue=""><option value="" disabled>Choose a hospital</option>{organizations.hospitals.map((item) => <option key={item.id} value={item.id}>{item.name}, {item.city}</option>)}</select></label>
+          <label style={{ display: "grid", gap: 6, maxWidth: 480, marginBottom: 14 }}>Role<select name="role" defaultValue="MANAGER"><option value="MANAGER">Manager: doctors, times, bookings and shared records</option><option value="CLINICIAN">Clinician: bookings and shared records</option><option value="STAFF">Front desk: bookings only</option></select></label>
+          <label style={{ display: "grid", gap: 6, maxWidth: 480, marginBottom: 14 }}>Email<input name="email" type="email" required maxLength={254} autoComplete="off" /></label>
+          <label style={{ display: "grid", gap: 6, maxWidth: 480, marginBottom: 14 }}>First password (at least 12 characters)<input name="password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" /></label>
+          <button type="submit" disabled={loading}>Create login</button>
+        </form>
+      </section>}
       {section === "Overview" && dashboard && <section style={cardStyle}>
         <h2>Live overview</h2>
         <p>Data source: {dashboard.dataSource}</p>

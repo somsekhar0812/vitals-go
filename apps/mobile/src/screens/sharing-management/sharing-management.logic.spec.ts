@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { PublicAppConfig } from "@vitalsgo/contracts";
-import { sharingManagementUnavailable, unavailableGrantMessage, unavailableHistoryMessage } from "./sharing-management.logic";
+import { accessText, sharingStatusText } from "./sharing-management.logic";
 
-const config = (enabled: boolean): PublicAppConfig => ({ serviceMode: "demo", apiVersion: 1, features: { authentication: true, providerDiscovery: true, appointmentBooking: true, accommodationBooking: true, medicalDocumentStorage: enabled } });
+const grant = { purpose: "Second opinion", status: "active", expiresAt: "2027-01-06T06:00:00.000Z", revokedAt: null };
 
-describe("sharing management unavailable state", () => {
-  it("reports the storage gate and missing management endpoints", () => {
-    expect(sharingManagementUnavailable(config(false))).toMatch(/storage is disabled/);
-    expect(sharingManagementUnavailable(config(true))).toMatch(/revocation endpoints/);
+describe("sharing status", () => {
+  it("never describes ended or stopped sharing as active", () => {
+    expect(sharingStatusText(grant)).toMatch(/shared until/);
+    expect(sharingStatusText({ ...grant, status: "expired" })).toMatch(/ended/);
+    expect(sharingStatusText({ ...grant, status: "revoked", revokedAt: "2027-01-02T06:00:00.000Z" })).toMatch(/stopped/);
   });
 
-  it("does not represent unavailable grant or event data as empty", () => {
-    expect(unavailableGrantMessage).toContain("does not mean there are no grants");
-    expect(unavailableHistoryMessage).toContain("no events are shown");
+  it("separates viewing the list from downloading a file", () => {
+    expect(accessText({ action: "listed", documentTitle: null, at: grant.expiresAt })).toMatch(/Viewed the list/);
+    expect(accessText({ action: "downloaded", documentTitle: "Blood test", at: grant.expiresAt })).toMatch(/Downloaded Blood test/);
   });
 });

@@ -30,6 +30,8 @@ import {
 } from "../auth/staff-access.js";
 import { UuidParamPipe } from "../common/uuid.pipe.js";
 import { PrismaService } from "../database/prisma.service.js";
+import { NotificationsService } from "../notifications/notifications.service.js";
+import { RECORD_VIEWERS } from "../medical-records/record-viewers.js";
 
 interface StaffRequest extends Request {
   user: AuthenticatedPrincipal;
@@ -48,7 +50,10 @@ const CLINICAL_STAFF = [
 @ApiBearerAuth()
 @Controller("provider")
 export class ProviderPortalController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   @Get("dashboard")
   @ApiOperation({ summary: "Read the authenticated staff member's hospital dashboard" })
@@ -97,6 +102,7 @@ export class ProviderPortalController {
     const hospital = await this.prisma.hospital.findUnique({
       where: { id: hospitalId },
       select: {
+        isSample: true,
         id: true,
         name: true,
         description: true,
@@ -168,32 +174,6 @@ export class ProviderPortalController {
       });
       return { ...hospital, isDemo: false };
     });
-  }
-
-  @Get("doctors")
-  @ApiOperation({ summary: "List doctors affiliated with the scoped hospital" })
-  @ApiQuery({ name: "hospitalId", required: false, type: String })
-  async doctors(
-    @Req() request: StaffRequest,
-    @Query("hospitalId") requestedId?: string,
-  ) {
-    const hospitalId = requireHospitalScope(request.user, requestedId);
-    const doctors = await this.prisma.doctor.findMany({
-      where: { hospitalId },
-      include: { specialty: { select: { id: true, name: true } } },
-      orderBy: { name: "asc" },
-    });
-    return {
-      items: doctors.map((doctor) => ({
-        id: doctor.id,
-        name: doctor.name,
-        qualifications: doctor.qualifications,
-        status: doctor.status,
-        specialty: doctor.specialty,
-      })),
-      dataSource: "postgresql",
-      isDemo: false,
-    };
   }
 
   @Get("appointments")
@@ -272,7 +252,7 @@ export class ProviderPortalController {
     const hospitalId = requireHospitalScope(request.user, requestedId);
     requireOrganizationRole(request.user, hospitalId, [...CLINICAL_STAFF]);
     const status = this.requestedStatus(body);
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const current = await tx.appointment.findFirst({
         where: { id: appointmentId, hospitalId },
         select: { id: true, status: true, slotId: true },
@@ -322,23 +302,34 @@ export class ProviderPortalController {
         isDemo: false,
       };
     });
+    const events = {
+      CONFIRMED: "confirmed",
+      REJECTED: "rejected",
+      COMPLETED: "completed",
+      CANCELLED: "cancelled_by_hospital",
+    } as const;
+    if (status !== "REQUESTED") await this.notifications.appointmentChanged(result.id, events[status]);
+    return result;
   }
 
   @Get("record-access")
-  @ApiOperation({ summary: "List record metadata shared with this staff account by active consent" })
+  @ApiOperation({ summary: "List records shared with this hospital or staff account by active consent" })
   @ApiQuery({ name: "hospitalId", required: false, type: String })
   async recordAccess(
     @Req() request: StaffRequest,
     @Query("hospitalId") requestedId?: string,
   ) {
     const hospitalId = requireHospitalScope(request.user, requestedId);
+    requireOrganizationRole(request.user, hospitalId, [...RECORD_VIEWERS]);
     const now = new Date();
     const grants = await this.prisma.consent.findMany({
       where: {
-        recipientId: request.user.id,
         status: ConsentStatus.ACTIVE,
         startsAt: { lte: now },
-        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        AND: [
+          { OR: [{ hospitalId }, { recipientId: request.user.id }] },
+          { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+        ],
       },
       include: {
         patient: {
@@ -347,6 +338,7 @@ export class ProviderPortalController {
           },
         },
         documents: {
+          where: { document: { deletedAt: null } },
           include: {
             document: {
               select: {
@@ -389,7 +381,7 @@ export class ProviderPortalController {
           sourceName: document.sourceName,
         })),
       })),
-      contentAvailable: false,
+      contentAvailable: true,
       isDemo: false,
     };
   }

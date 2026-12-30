@@ -30,7 +30,7 @@ export class HospitalsController {
   constructor(private readonly hospitals: HospitalsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Search synthetic hospital listings' })
+  @ApiOperation({ summary: 'Search hospital listings' })
   search(
     @Query('city') city?: string,
     @Query('specialtyId', UuidFilterPipe) specialtyId?: string,
@@ -48,13 +48,13 @@ export class HospitalsController {
   }
 
   @Get(':hospitalId')
-  @ApiOperation({ summary: 'Get one synthetic hospital listing' })
+  @ApiOperation({ summary: 'Get one hospital listing' })
   getById(@Param('hospitalId', UuidParamPipe) hospitalId: string) {
     return this.hospitals.getById(hospitalId);
   }
 
   @Get(':hospitalId/doctors')
-  @ApiOperation({ summary: 'List synthetic doctors at a hospital' })
+  @ApiOperation({ summary: 'List doctors at a hospital' })
   doctors(
     @Param('hospitalId', UuidParamPipe) hospitalId: string,
     @Query('page') page?: string,
@@ -68,7 +68,7 @@ export class HospitalsController {
   }
 
   @Get(':hospitalId/services')
-  @ApiOperation({ summary: 'List synthetic hospital services' })
+  @ApiOperation({ summary: 'List hospital services' })
   services(
     @Param('hospitalId', UuidParamPipe) hospitalId: string,
     @Query('page') page?: string,

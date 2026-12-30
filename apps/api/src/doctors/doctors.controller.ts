@@ -24,7 +24,7 @@ export class DoctorsController {
   constructor(private readonly doctors: DoctorsService) {}
 
   @Get('specialties')
-  @ApiOperation({ summary: 'List synthetic specialties' })
+  @ApiOperation({ summary: 'List specialties' })
   specialties(
     @Query('q') q?: string,
     @Query('page') page?: string,
@@ -38,7 +38,7 @@ export class DoctorsController {
   }
 
   @Get('doctors')
-  @ApiOperation({ summary: 'Search synthetic doctor profiles' })
+  @ApiOperation({ summary: 'Search doctor profiles' })
   search(
     @Query('q') q?: string,
     @Query('specialtyId', UuidFilterPipe) specialtyId?: string,
@@ -58,13 +58,13 @@ export class DoctorsController {
   }
 
   @Get('doctors/:doctorId')
-  @ApiOperation({ summary: 'Get one synthetic doctor profile' })
+  @ApiOperation({ summary: 'Get one doctor profile' })
   getById(@Param('doctorId', UuidParamPipe) doctorId: string) {
     return this.doctors.getById(doctorId);
   }
 
   @Get('doctors/:doctorId/slots')
-  @ApiOperation({ summary: 'List synthetic appointment slots for a date' })
+  @ApiOperation({ summary: 'List appointment times for a date' })
   slots(
     @Param('doctorId', UuidParamPipe) doctorId: string,
     @Query('date') date?: string,

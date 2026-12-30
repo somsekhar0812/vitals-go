@@ -20,7 +20,7 @@ export const contractRoutes = {
 } as const;
 
 export const DEMO_NOTICE =
-  "Demo experience · Synthetic listings and availability · No real booking, payment, or notification is made.";
+  "VitalsGo is still being tested. Hospitals marked “Sample” are not real, and no payment is taken.";
 
 export const hospitals = [
   {

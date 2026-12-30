@@ -58,12 +58,15 @@ in-browser cache is not a request-abuse control.
 | POST | `/api/auth/register` | Create a traveler account |
 | POST | `/api/auth/login` | Authenticate; after 5 failed sign-ins for an email within 15 minutes, returns 429 `TOO_MANY_LOGIN_ATTEMPTS` until the window ends |
 | POST | `/api/auth/logout` | End the current session |
-| POST | `/api/auth/otp/request` | Request an OTP |
-| POST | `/api/auth/otp/verify` | Verify an OTP |
+| POST | `/api/auth/password/forgot` | Email a reset link; always the same 202 answer. 503 `EMAIL_NOT_CONFIGURED` without SMTP |
+| POST | `/api/auth/password/reset` | Set a new password with an emailed link (one use, 30 minutes); ends every session |
+| POST | `/api/auth/password/change` | Change the password with the current one; ends other sessions |
+| POST | `/api/auth/email/verification` | Email the signed-in user a new verification link |
+| POST | `/api/auth/email/verify` | Confirm an email with an emailed link (one use, 24 hours) |
 | GET | `/api/me` | Read the authenticated profile |
 | PATCH | `/api/me` | Update permitted profile fields |
 | PATCH | `/api/me/preferences` | Update language and preferences |
-| POST | `/api/me/deletion-request` | Request account deletion |
+| POST | `/api/me/delete` | Delete the traveler account with its password. Removes files and personal details and cancels upcoming visits; past visits stay with the hospital without a name |
 
 ## Hospital discovery and appointments
 
@@ -93,17 +96,17 @@ guarantee that it remains available at submission time.
 | Method | Route | Purpose |
 | --- | --- | --- |
 | GET | `/api/medical-documents` | List metadata owned by the authenticated patient |
-| POST | `/api/medical-documents/upload-url` | Request a short-lived protected upload URL |
-| POST | `/api/medical-documents` | Register validated metadata for an uploaded file |
+| POST | `/api/medical-documents` | Upload `file`, `title` and `category` as multipart form data. PDF, JPG or PNG up to 10 MB, checked by content |
 | GET | `/api/medical-documents/:documentId` | Read authorized metadata |
-| POST | `/api/medical-documents/:documentId/download-url` | Request authorized short-lived download access |
+| POST | `/api/medical-documents/:documentId/download-url` | Get a download link that works for 60 seconds |
 | PATCH | `/api/medical-documents/:documentId` | Update permitted metadata |
-| DELETE | `/api/medical-documents/:documentId` | Request deletion where policy permits |
+| DELETE | `/api/medical-documents/:documentId` | Delete the stored file and hide the record |
 | GET | `/api/consents` | List consent grants |
-| POST | `/api/consents` | Grant recipient- and record-scoped access |
+| GET | `/api/consents/recipients` | Hospitals the traveler can share with: verified, with a requested, confirmed or completed appointment |
+| POST | `/api/consents` | Share 1–20 documents with one hospital, for a purpose, for 24, 168 or 720 hours |
 | GET | `/api/consents/:consentId` | Read a consent grant |
 | POST | `/api/consents/:consentId/revoke` | Revoke future VitalsGo access |
-| GET | `/api/consents/:consentId/access-log` | Read supported access events |
+| GET | `/api/consents/:consentId/access-log` | See when the hospital listed or downloaded documents |
 
 Medical files belong in private object storage; the API stores metadata and
 authorization references. Revocation stops future access through VitalsGo but
@@ -128,8 +131,10 @@ labelled as demo data.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
-| GET | `/api/notifications` | List notifications |
-| PATCH | `/api/notifications/preferences` | Update supported alert preferences |
+| GET | `/api/notifications` | List notifications with the `unread` count |
+| POST | `/api/notifications/read` | Mark all as read |
+| GET | `/api/notifications/preferences` | Read email preferences |
+| PATCH | `/api/notifications/preferences` | Turn `appointmentEmails` on or off |
 | GET | `/api/help` | Public help and FAQ content |
 | POST | `/api/support-tickets` | Create a support ticket |
 | GET | `/api/support-tickets/me` | List the authenticated user's tickets |
@@ -157,15 +162,23 @@ provisioned; no synthetic records are seeded.
 | GET | `/api/provider/dashboard` | Hospital-scoped schedule and appointment summary |
 | GET | `/api/provider/hospital` | Read the authenticated staff member's hospital |
 | PATCH | `/api/provider/hospital` | Update permitted hospital profile fields |
-| GET | `/api/provider/doctors` | List doctors affiliated with the hospital |
+| GET | `/api/provider/doctors` | List the hospital's doctors with review status, and whether the government registry is connected |
+| GET | `/api/provider/specialties` | Specialties a doctor can be given |
+| POST | `/api/provider/doctors` | Add a doctor by hand, or by `hprId` from the government registry; starts as `PENDING` |
+| PATCH | `/api/provider/doctors/:doctorId` | Update, hide or show a doctor. Identity changes return to `PENDING` |
+| POST | `/api/provider/doctors/registry-lookup` | Look up one doctor by HPR ID; 503 `REGISTRY_NOT_CONFIGURED` until connected |
+| POST | `/api/provider/doctors/:doctorId/registry` | Link a doctor to the registry when the registration number matches |
+| GET | `/api/provider/doctors/:doctorId/slots?date=` | Appointment times on one date |
+| POST | `/api/provider/doctors/:doctorId/slots` | Add repeating times for up to 60 days; overlapping ones are skipped |
+| POST | `/api/provider/doctors/:doctorId/slots/close` | Remove free times; booked ones are kept |
 | GET | `/api/provider/appointments` | List hospital-scoped appointments |
 | PATCH | `/api/provider/appointments/:appointmentId/status` | Apply an allowed appointment transition |
-| GET | `/api/provider/record-access` | List records currently shared with this provider |
+| GET | `/api/provider/record-access` | List documents currently shared with this hospital; not available to the `STAFF` role |
+| POST | `/api/provider/records/:documentId/download-url` | Get a 60-second link to a shared document; checks the grant each time and records the access |
 
 Medical record content is not implicitly available to hospital staff. Each
 record metadata result validates patient consent, recipient, purpose, expiry
-and current grant state. Medical file content and consent management endpoints
-are not implemented. Hospital affiliation is checked on the server; changing
+and current grant state. Hospital affiliation is checked on the server; changing
 an ID in a request cannot expand the caller's scope.
 
 ### Property provider
@@ -198,6 +211,8 @@ cancelling a confirmed request restores the remaining eligible nights.
 | POST | `/api/admin/organizations/accommodations` | Register a pending accommodation listing |
 | GET | `/api/admin/verification-applications` | List organization verification reviews |
 | PATCH | `/api/admin/verification-applications/:applicationId` | Approve or reject a pending application |
+| GET | `/api/admin/doctors` | List doctors waiting for approval |
+| PATCH | `/api/admin/doctors/:doctorId` | Approve or reject a doctor |
 | GET | `/api/admin/support-tickets` | List the support queue |
 | PATCH | `/api/admin/support-tickets/:ticketId` | Update a ticket status |
 | GET | `/api/admin/audit` | Read paginated access and security audit metadata |
@@ -213,7 +228,8 @@ medical document contents.
 
 `GET /api/app/config` reports password authentication, discovery, appointment
 booking, and persisted demo accommodation requests as enabled. Accommodation
-requests are not live/verified bookings; medical file storage is unavailable.
+requests are not live/verified bookings. `medicalDocumentStorage` is true only
+when the storage settings are present.
 Hospital, doctor,
 appointment and accommodation workflows use Prisma/PostgreSQL. Discovery and
 availability contains no synthetic seed records. Reservation requests persist and
@@ -226,7 +242,6 @@ provisioning is platform-admin-only, and portal/admin changes write audit
 records in the same transaction. The one-time bootstrap command is the only
 first-admin setup path.
 
-OTP delivery, medical document upload/download, consent create/revoke,
-notifications, support workflows, and external provider/property integrations
-remain unimplemented. Demo data is not authoritative and does not represent
+Phone codes, reviews, help content and external
+provider/property integrations remain unimplemented. Demo data is not authoritative and does not represent
 real provider availability, verification, or confirmed accommodation inventory.

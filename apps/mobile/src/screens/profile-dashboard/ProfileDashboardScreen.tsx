@@ -64,7 +64,7 @@ export function ProfileDashboardScreen() {
             <Text style={styles.bookingName}>{overview.booking.doctorName}</Text>
             <Text style={styles.bookingMeta}>{overview.booking.hospital.name} · {overview.booking.hospital.city}</Text>
             <Text style={styles.bookingMeta}>{dateLabel(overview.booking.date)} · {overview.booking.startTime}</Text>
-            <Text style={styles.badge}>{overview.booking.status} · {overview.booking.confirmationStatus}</Text>
+            <Text style={styles.badge}>{overview.booking.status}</Text>
           </Pressable> : null}
           {!loading && !error && overview?.bookingError ? <>
             <Text accessibilityRole="alert" style={styles.error}>{overview.bookingError}</Text>

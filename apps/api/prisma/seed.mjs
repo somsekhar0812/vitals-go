@@ -9,8 +9,20 @@ function hashPassword(value) {
   return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
 }
 
-// Development-only sample staff password. Documented in docs/RUNBOOK.md.
-const SAMPLE_STAFF_PASSWORD = "ProviderDemo123456";
+// Set these in apps/api/.env (12+ characters). Without them, new sample accounts
+// get a random password that is printed once, and existing ones are left alone.
+const newPasswords = [];
+function samplePassword(setting, account) {
+  const chosen = process.env[setting];
+  if (chosen && chosen.length < 12) throw new Error(`${setting} must be at least 12 characters.`);
+  if (chosen) {
+    const passwordHash = hashPassword(chosen);
+    return { create: { passwordHash }, update: { passwordHash } };
+  }
+  const generated = randomBytes(12).toString("base64url");
+  newPasswords.push({ account, password: generated });
+  return { create: { passwordHash: hashPassword(generated) }, update: {} };
+}
 
 // Provider (hospital) and property staff accounts for the pilot fixtures, so the
 // portals can be signed into during development. Synthetic accounts only.
@@ -170,17 +182,29 @@ function istDateString(dayOffset) {
   return `${y}-${m}-${d}`;
 }
 
+async function upsertSampleUser(email, setting) {
+  const exists = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+  const password = exists && !process.env[setting] ? { update: {} } : samplePassword(setting, email);
+  if (exists) return prisma.user.update({ where: { email }, data: { ...password.update, status: "ACTIVE" } });
+  return prisma.user.create({ data: { email, ...password.create, status: "ACTIVE" } });
+}
+
 async function main() {
+  // Sample logins and hospitals must never reach a live service by accident.
+  if (!/@(localhost|127\.0\.0\.1|\[::1\]|postgres)(:|\/)/.test(process.env.DATABASE_URL ?? "") && process.env.ALLOW_SAMPLE_DATA !== "yes") {
+    throw new Error("This database is not on this computer. Set ALLOW_SAMPLE_DATA=yes only if it is a test site that should show sample hospitals.");
+  }
   console.log("Seeding SYNTHETIC development fixtures (clearly-labelled sample data only)...");
 
   const specialtyIdByName = new Map();
   for (const s of specialties) {
-    await prisma.specialty.upsert({
-      where: { id: s.id },
-      update: { name: s.name, description: s.description },
+    // Matched by name: migrations already add common specialties with their own IDs.
+    const { id } = await prisma.specialty.upsert({
+      where: { name: s.name },
+      update: { description: s.description },
       create: { id: s.id, name: s.name, description: s.description },
     });
-    specialtyIdByName.set(s.name, s.id);
+    specialtyIdByName.set(s.name, id);
   }
 
   let doctorCount = 0;
@@ -191,6 +215,7 @@ async function main() {
       where: { id: h.id },
       update: {
         name: h.name,
+        isSample: true,
         description: h.description,
         address: h.address,
         city: h.city,
@@ -204,6 +229,7 @@ async function main() {
       create: {
         id: h.id,
         name: h.name,
+        isSample: true,
         description: h.description,
         address: h.address,
         city: h.city,
@@ -358,11 +384,7 @@ async function main() {
   // Staff accounts + organization memberships for the portals.
   let staffCount = 0;
   for (const staff of providerStaff) {
-    const user = await prisma.user.upsert({
-      where: { email: staff.email },
-      update: { passwordHash: hashPassword(SAMPLE_STAFF_PASSWORD), status: "ACTIVE" },
-      create: { email: staff.email, passwordHash: hashPassword(SAMPLE_STAFF_PASSWORD), status: "ACTIVE" },
-    });
+    const user = await upsertSampleUser(staff.email, "SAMPLE_STAFF_PASSWORD");
     await prisma.providerMembership.upsert({
       where: { userId_hospitalId: { userId: user.id, hospitalId: staff.hospitalId } },
       update: { role: staff.role },
@@ -371,11 +393,7 @@ async function main() {
     staffCount += 1;
   }
   for (const staff of propertyStaff) {
-    const user = await prisma.user.upsert({
-      where: { email: staff.email },
-      update: { passwordHash: hashPassword(SAMPLE_STAFF_PASSWORD), status: "ACTIVE" },
-      create: { email: staff.email, passwordHash: hashPassword(SAMPLE_STAFF_PASSWORD), status: "ACTIVE" },
-    });
+    const user = await upsertSampleUser(staff.email, "SAMPLE_STAFF_PASSWORD");
     await prisma.providerMembership.upsert({
       where: { userId_accommodationId: { userId: user.id, accommodationId: staff.accommodationId } },
       update: { role: staff.role },
@@ -384,13 +402,8 @@ async function main() {
     staffCount += 1;
   }
 
-  // Golden-path traveler account for demos (idempotent). Password documented
-  // in docs/RUNBOOK.md. Synthetic account only.
-  const demoTraveler = await prisma.user.upsert({
-    where: { email: "demo@vitalsgo.test" },
-    update: { passwordHash: hashPassword("DemoTraveler123"), status: "ACTIVE", platformRole: "TRAVELER" },
-    create: { email: "demo@vitalsgo.test", passwordHash: hashPassword("DemoTraveler123"), status: "ACTIVE", platformRole: "TRAVELER" },
-  });
+  // Golden-path traveler account for demos (idempotent). Synthetic account only.
+  const demoTraveler = await upsertSampleUser("demo@vitalsgo.test", "SAMPLE_TRAVELER_PASSWORD");
   await prisma.travelerProfile.upsert({
     where: { userId: demoTraveler.id },
     update: { fullName: "Demo Traveler" },
@@ -402,6 +415,7 @@ async function main() {
       `${specialties.length} specialties, up to ${slotCount} slots (next ${SLOT_DAYS_AHEAD} days), ` +
       `${accommodations.length} properties, ${roomCount} room types, ${staffCount} staff accounts.`,
   );
+  for (const { account, password } of newPasswords) console.log(`New sample login: ${account} / ${password}`);
   console.log("Reminder: these are SAMPLE records, not verified or bookable providers.");
 }
 

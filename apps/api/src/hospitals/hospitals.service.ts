@@ -64,6 +64,7 @@ export class HospitalsService {
           ),
         ],
         source: "postgresql" as const,
+        isDemo: hospital.isSample,
       })),
       page: filters.page,
       limit: filters.limit,
@@ -109,13 +110,13 @@ export class HospitalsService {
         ),
       ],
       source: "postgresql" as const,
-      isDemo: false,
+      isDemo: hospital.isSample,
     };
   }
 
   async listDoctors(hospitalId: string, page: number, limit: number) {
     await this.requireHospital(hospitalId);
-    const where = { hospitalId, status: "VERIFIED" as const };
+    const where = { hospitalId, status: "VERIFIED" as const, isListed: true };
     const [total, doctors] = await this.prisma.$transaction([
       this.prisma.doctor.count({ where }),
       this.prisma.doctor.findMany({
@@ -168,7 +169,7 @@ export class HospitalsService {
       total,
       totalPages: Math.ceil(total / limit),
       source: "postgresql" as const,
-      note: "Demo services only; none are verified or bookable.",
+      note: "Services listed by the hospital. Ask the hospital to confirm details.",
     };
   }
 

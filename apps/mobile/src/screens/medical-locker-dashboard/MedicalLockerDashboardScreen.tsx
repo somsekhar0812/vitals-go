@@ -40,17 +40,16 @@ export function MedicalLockerDashboardScreen() {
       <Text accessibilityRole="header" style={styles.section}>Document categories</Text>
       {documentCategories.map((category) => <View key={category.id} style={styles.category}><Text style={styles.categoryLabel}>{category.label}</Text><Text style={styles.categoryCount}>{counts[category.id] ?? 0}</Text></View>)}
       {extraCategories.map((category) => <View key={category} style={styles.category}><Text style={styles.categoryLabel}>{titleCase(category)}</Text><Text style={styles.categoryCount}>{counts[category] ?? 0}</Text></View>)}
-      {inventory.total === 0 ? <View style={styles.empty}><Text accessibilityRole="header" style={styles.emptyTitle}>No documents yet</Text><Text style={styles.note}>Documents you add will appear here. Only metadata counts are shown on this dashboard.</Text></View> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel="View medical document upload options" onPress={() => router.push("/medical-document-upload")} style={styles.action}><Text style={styles.actionText}>Upload a document</Text></Pressable>
-      <Text style={styles.note}>Document upload is not available in this build. Document names and private contents are not displayed here.</Text>
-      <Pressable accessibilityRole="button" onPress={() => router.push("/share-medical-information")} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>Share medical information</Text></Pressable>
+      {inventory.total === 0 ? <View style={styles.empty}><Text accessibilityRole="header" style={styles.emptyTitle}>No documents yet</Text><Text style={styles.note}>Documents you add will appear here. </Text></View> : null}
+      {inventory.items.map((item) => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`Open ${item.title}`} onPress={() => router.push({ pathname: "/document-preview/[documentId]", params: { documentId: item.id } })} style={styles.category}><Text style={styles.categoryLabel}>{item.title}</Text><Text style={styles.categoryCount}>›</Text></Pressable>)}
+      <Pressable accessibilityRole="button" accessibilityLabel="Add a medical document" onPress={() => router.push("/medical-document-upload")} style={styles.action}><Text style={styles.actionText}>Add a document</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => router.push("/share-medical-information")} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>Share with a hospital</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => router.push("/sharing-management")} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>See what is shared</Text></Pressable>
     </> : inventory && !inventory.available ? <>
       <View style={styles.countCard}><Text style={styles.countLabel}>Document count</Text><Text style={styles.count}>Unavailable</Text></View>
       <Text accessibilityRole="header" style={styles.section}>Document categories</Text>
       {documentCategories.map((category) => <View key={category.id} style={styles.category}><Text style={styles.categoryLabel}>{category.label}</Text><Text style={styles.categoryCount}>—</Text></View>)}
       <View style={styles.empty}><Text accessibilityRole="header" style={styles.emptyTitle}>Secure storage is not enabled</Text><Text style={styles.note}>The service configuration reports medical document storage as unavailable. No metadata was requested, and no records are assumed to be absent.</Text></View>
-      <Pressable accessibilityRole="button" accessibilityLabel="View why medical document upload is unavailable" onPress={() => router.push("/medical-document-upload")} style={styles.action}><Text style={styles.actionText}>Upload unavailable</Text></Pressable>
-      <Pressable accessibilityRole="button" onPress={() => router.push("/share-medical-information")} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>Sharing unavailable</Text></Pressable>
     </> : null}
     {inventory ? <Text style={styles.note}>Source: {inventory.source}. Document metadata is accessed through the authenticated API; this screen does not store records locally.</Text> : null}
   </ScrollView></SafeAreaView>;

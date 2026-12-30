@@ -47,12 +47,12 @@ export function AccountAccessScreen({ initialMode }: { initialMode?: AccountMode
         <Text style={styles.label}>Email</Text>
         <TextInput accessibilityLabel="Email address, required" autoComplete="email" autoCapitalize="none" keyboardType="email-address" maxLength={254} onChangeText={setEmail} placeholder="you@example.com" style={styles.input} value={email} />
         <Text style={styles.label}>Password</Text>
-        <TextInput accessibilityLabel="Password, required" autoComplete={mode === "register" ? "new-password" : "current-password"} autoCapitalize="none" onChangeText={setPassword} placeholder="At least 8 characters" secureTextEntry style={styles.input} value={password} />
-        {/* <Text style={styles.notice}>Use at least 8 characters.</Text> */}
+        <TextInput accessibilityLabel="Password, required" autoComplete={mode === "register" ? "new-password" : "current-password"} autoCapitalize="none" onChangeText={setPassword} placeholder="At least 12 characters" secureTextEntry style={styles.input} value={password} />
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void submit()} style={[styles.submit, busy && styles.submitDisabled]}>
           <Text style={styles.submitText}>{busy ? "Please wait…" : mode === "register" ? "Create account" : "Sign in"}</Text>
         </Pressable>
+        {mode === "signin" ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => router.push("/forgot-password")} style={styles.switch}><Text style={styles.link}>Forgot password?</Text></Pressable> : null}
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setMode(mode === "register" ? "signin" : "register"); setError(null); }} style={styles.switch}>
           <Text style={styles.link}>{mode === "register" ? "Already have an account? Sign in" : "New to VitalsGo? Create an account"}</Text>
         </Pressable>

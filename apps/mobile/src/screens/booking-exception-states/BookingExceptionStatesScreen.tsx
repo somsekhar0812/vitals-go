@@ -79,7 +79,7 @@ export function BookingExceptionStatesScreen() {
         <Text style={styles.label}>Reference</Text><Text style={styles.value}>{record.reference}</Text>
         <Text style={styles.label}>Facility</Text><Text style={styles.value}>{record.hospital.name} · {record.hospital.city}</Text>
         <Text style={styles.label}>Appointment time</Text><Text style={styles.value}>{dateLabel(record.date)} · {record.startTime}–{record.endTime} · {record.timezone}</Text>
-        {record.source === "synthetic-demo" ? <Text style={styles.notice}>DEMO REQUEST · This is not a provider-confirmed appointment.</Text> : null}
+        {record.source === "synthetic-demo" ? <Text style={styles.notice}>Sample hospital · this is not a real appointment.</Text> : null}
       </View> : null}
       {record ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{exceptionMessage(state)}</Text> : null}
       <Text style={styles.note}>Refresh checks status only. It does not submit another booking request.</Text>

@@ -224,3 +224,5 @@ p { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+.locker-detail { display: grid; gap: 16px; }.locker-detail > .back-link { justify-self: start; }.locker-detail .page-heading, .locker-detail .section-heading { margin-bottom: 0; }.locker-detail .info-card .button { margin-top: 10px; }.locker-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }

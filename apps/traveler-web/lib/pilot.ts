@@ -78,6 +78,7 @@ export function formatDistance(meters: number | null): string {
 }
 
 export interface PilotHospital {
+  isDemo: boolean;
   id: string;
   name: string;
   city: string;

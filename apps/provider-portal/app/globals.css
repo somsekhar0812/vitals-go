@@ -358,3 +358,7 @@ td small { margin-top: 3px; color: #74827e; font-size: .73rem; }
 .topbar, .mobile-bottom-nav { background: #fff; }
 .toast, .mobile-menu, .sidebar { box-shadow: none; }
 .button { border-radius: 8px; }
+
+.form-card form { display: grid; gap: 16px; margin-top: 16px; justify-items: start; }.form-card form > .form-grid, .form-card form > .field, .form-card form > .notice-card { width: 100%; }
+.weekday-picker { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 16px 0 8px; padding: 0; border: 0; font-size: .86rem; }.weekday-picker legend { padding: 0 0 6px; font-weight: 650; }
+.time-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }

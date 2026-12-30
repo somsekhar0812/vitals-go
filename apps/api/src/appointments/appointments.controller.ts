@@ -53,7 +53,7 @@ export class AppointmentsController {
   constructor(private readonly appointments: AppointmentsService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Create a synthetic appointment request (not provider-confirmed)' })
+  @ApiOperation({ summary: 'Request an appointment; the hospital still has to confirm it' })
   @ApiBody({
     schema: {
       type: 'object',

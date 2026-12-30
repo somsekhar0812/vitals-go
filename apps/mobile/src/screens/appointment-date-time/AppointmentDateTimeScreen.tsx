@@ -77,7 +77,7 @@ export function AppointmentDateTimeScreen() {
       setSlots(result.items);
       if (recheckedSlot(result.items, selected.id)) {
         setRecheckedSlotId(selected.id);
-        setRecheckMessage("The scheduling source still lists this time. Availability is not provider-confirmed, and no booking request has been made.");
+        setRecheckMessage("This time is still free. Continue to send your request.");
       } else {
         setRecheckedSlotId(null);
         setSelectedId(null);
@@ -102,7 +102,7 @@ export function AppointmentDateTimeScreen() {
           <Text accessibilityRole="header" style={styles.title}>Appointment date & time</Text>
         </View>
         {profileError ? <><Text accessibilityRole="alert" style={styles.error}>Doctor details could not be loaded.</Text><Pressable accessibilityRole="button" onPress={() => setProfileRetry((count) => count + 1)} style={styles.retry}><Text style={styles.link}>Retry doctor details</Text></Pressable></> : null}
-        {doctor ? <View style={styles.doctor}><Text style={styles.doctorName}>{doctor.name}</Text><Text style={styles.doctorMeta}>{doctor.specialty?.name ?? "Specialty not provided"} · {doctor.hospital.name}, {doctor.hospital.city}</Text>{doctor.isDemo ? <Text style={styles.doctorMeta}>DEMO PROFILE · synthetic provider record</Text> : null}</View> : null}
+        {doctor ? <View style={styles.doctor}><Text style={styles.doctorName}>{doctor.name}</Text><Text style={styles.doctorMeta}>{doctor.specialty?.name ?? "Specialty not provided"} · {doctor.hospital.name}, {doctor.hospital.city}</Text>{doctor.isDemo ? <Text style={styles.doctorMeta}>Sample doctor · not real</Text> : null}</View> : null}
 
         <Text accessibilityRole="header" style={styles.section}>Choose a date</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dates} accessibilityLabel="Available appointment dates">
@@ -116,13 +116,13 @@ export function AppointmentDateTimeScreen() {
         {available.map((slot) => <Pressable key={slot.id} disabled={rechecking} accessibilityRole="button" accessibilityLabel={`${dateLabel(date)}, ${slot.startTime} to ${slot.endTime}, ${slot.timezone}`} accessibilityState={{ selected: selectedId === slot.id, disabled: rechecking }} onPress={() => { setSelectedId(slot.id); setRecheckedSlotId(null); setRecheckMessage(null); setRecheckError(false); }} style={[styles.slot, selectedId === slot.id && styles.slotSelected, rechecking && styles.actionDisabled]}><Text style={styles.slotTime}>{slot.startTime}–{slot.endTime}</Text><Text style={styles.slotMeta}>{slot.timezone} · {slot.source}</Text></Pressable>)}
 
         {schedule ? <Text style={styles.note}>{freshnessLabel(schedule.freshness)} Source: {schedule.source}.</Text> : null}
-        {schedule?.isDemo ? <Text style={styles.disclosure}>DEMO SCHEDULE DATA · listed times are synthetic.</Text> : null}
+        {schedule?.isDemo ? <Text style={styles.disclosure}>Sample times only.</Text> : null}
         {schedule?.note ? <Text style={styles.disclosure}>{schedule.note}</Text> : null}
         {selected ? <Pressable accessibilityRole="button" accessibilityLabel="Recheck selected appointment time" accessibilityState={{ disabled: rechecking }} disabled={rechecking} onPress={() => void recheck()} style={[styles.action, rechecking && styles.actionDisabled]}><Text style={styles.actionText}>{rechecking ? "Rechecking…" : "Recheck selected time"}</Text></Pressable> : null}
         {recheckError ? <><Text accessibilityRole="alert" style={styles.error}>The selected time could not be rechecked. It remains unconfirmed; retry before proceeding.</Text><Pressable accessibilityRole="button" disabled={rechecking} onPress={() => void recheck()} style={styles.retry}><Text style={styles.link}>Retry recheck</Text></Pressable></> : null}
         {recheckMessage ? <Text accessibilityLiveRegion="polite" style={styles.note}>{recheckMessage}</Text> : null}
         {selected && recheckedSlotId === selected.id ? <Pressable accessibilityRole="button" accessibilityLabel="Continue to patient details" onPress={() => router.push({ pathname: "/booking-patient-details", params: { doctorId, slotId: selected.id, date } })} style={styles.action}><Text style={styles.actionText}>Continue to patient details</Text></Pressable> : null}
-        <Text style={styles.disclosure}>Rechecking only refreshes the schedule listing. It does not reserve a slot or create a booking. The current scheduling source does not confirm provider availability.</Text>
+        <Text style={styles.disclosure}>Checking a time does not book it. The hospital confirms your request after you send it.</Text>
       </ScrollView>
     </SafeAreaView>
   );

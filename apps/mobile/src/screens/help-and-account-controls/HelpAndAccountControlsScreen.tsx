@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
-import { Alert, Pressable, SafeAreaView, ScrollView, Text, TextInput, View } from "react-native";
+import { Pressable, SafeAreaView, ScrollView, Text, TextInput, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { consentHistoryUnavailable, deletionUnavailable, helpFaq, securityScope, validateSupportDraft } from "./help-account.logic";
+import { confirmAction } from "@/utils/confirm";
+import { helpFaq, securityScope, validateSupportDraft } from "./help-account.logic";
 import { accountActionError, loadSupportTickets, revokeCurrentSession, submitSupportTicket, type SupportTicket } from "./help-account.service";
 import { styles } from "./help-account.styles";
 
@@ -78,13 +79,12 @@ export function HelpAndAccountControlsScreen() {
     <Text accessibilityRole="header" style={styles.section}>Account security</Text>
     <Text style={styles.notice}>{securityScope}</Text>
     {actionError ? <Text accessibilityRole="alert" style={styles.error}>{actionError}</Text> : null}
-    <Pressable accessibilityRole="button" disabled={signingOut} accessibilityState={{ disabled: signingOut }} onPress={() => Alert.alert("Sign out?", "This revokes your current server session on confirmation.", [{ text: "Cancel", style: "cancel" }, { text: "Sign out", style: "destructive", onPress: () => void signOut() }])} style={[styles.action, styles.danger]}><Text style={styles.actionText}>{signingOut ? "Signing out…" : "Sign out"}</Text></Pressable>
+    <Pressable accessibilityRole="button" disabled={signingOut} accessibilityState={{ disabled: signingOut }} onPress={() => confirmAction("Sign out?", "You will need your password to sign in again.", "Sign out", () => void signOut())} style={[styles.action, styles.danger]}><Text style={styles.actionText}>{signingOut ? "Signing out…" : "Sign out"}</Text></Pressable>
 
-    <Text accessibilityRole="header" style={styles.section}>Consent history</Text>
-    <Text style={styles.notice}>{consentHistoryUnavailable}</Text>
-    <Pressable accessibilityRole="button" onPress={() => router.push("/sharing-management")} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>Review sharing availability</Text></Pressable>
+    <Text accessibilityRole="header" style={styles.section}>Sharing</Text>
+    <Pressable accessibilityRole="button" onPress={() => router.push("/sharing-management")} style={[styles.action, styles.secondary]}><Text style={styles.secondaryText}>What you are sharing</Text></Pressable>
 
     <Text accessibilityRole="header" style={styles.section}>Account deletion</Text>
-    <Text style={styles.notice}>{deletionUnavailable}</Text>
+    <Pressable accessibilityRole="button" onPress={() => router.push("/delete-account")} style={[styles.action, styles.danger]}><Text style={styles.actionText}>Delete my account</Text></Pressable>
   </ScrollView></SafeAreaView>;
 }

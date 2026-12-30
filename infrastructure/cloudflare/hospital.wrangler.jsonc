@@ -1,0 +1,9 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "vitalsgo-hospital",
+  "main": "site-worker.ts",
+  "compatibility_date": "2026-12-15",
+  "observability": { "enabled": true },
+  "assets": { "directory": "../../apps/provider-portal/.next-static", "binding": "ASSETS", "run_worker_first": true },
+  "services": [{ "binding": "API", "service": "vitalsgo-api" }]
+}

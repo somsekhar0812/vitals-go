@@ -1,11 +1,18 @@
-import type { PublicAppConfig } from "@vitalsgo/contracts";
+export const documentCategoryChoices = [
+  { value: "lab-report", label: "Lab report" },
+  { value: "prescription", label: "Prescription" },
+  { value: "imaging", label: "Scan / imaging" },
+  { value: "visit-summary", label: "Visit summary" },
+  { value: "insurance", label: "Insurance" },
+  { value: "other", label: "Other" },
+] as const;
 
-export function uploadUnavailableReason(config: PublicAppConfig): string {
-  if (!config.features.medicalDocumentStorage) return "Secure medical document storage is disabled for this service.";
-  return "The service has not published accepted file types, size limits, or an authenticated upload authorization flow.";
-}
+const MAX_BYTES = 10 * 1024 * 1024;
 
-export function uploadRulesLabel(config: PublicAppConfig): string {
-  if (!config.features.medicalDocumentStorage) return "File type and size rules are not published because uploads are disabled.";
-  return "Allowed file types and maximum size are not supplied by the service.";
+/** A quick check before sending. The server checks the file's real contents. */
+export function fileProblem(file: { name: string; size?: number; mimeType?: string }): string | null {
+  const allowed = file.mimeType ? ["application/pdf", "image/jpeg", "image/png"].includes(file.mimeType) : /\.(pdf|jpe?g|png)$/i.test(file.name);
+  if (!allowed) return "Choose a PDF, JPG or PNG file.";
+  if (file.size !== undefined && file.size > MAX_BYTES) return "The file must be 10 MB or smaller.";
+  return null;
 }
